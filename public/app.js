@@ -221,7 +221,8 @@ function login() {
   <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
   <p class="err" id="er"></p><button class="primary" style="width:100%">Log in</button>
   <p style="margin-top:12px">New here? <a href="#register">Create an account</a></p></form>
-  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — ritesh@demo.local / demo1234<br>Family Member (Aarav only) — priya@demo.local / demo1234<br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</div>`;
+  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — ritesh@demo.local / demo1234<br>Family Member (Aarav only) — priya@demo.local / demo1234<span id="ownerhint"><br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</span></div>`;
+  config().then((c) => { if (c.public_demo) { $("#ownerhint")?.remove(); $("#f")?.insertAdjacentHTML("beforebegin", DEMO_NOTE); } });
   config().then((c) => { if (c.google_configured && $("#gsign")) $("#gsign").innerHTML = `<a class="btn gbtn" href="/api/google/start?purpose=login">${GLOGO} Continue with Google</a>
     <p class="mute" style="margin:8px 0 0">Google shares only your name and email to sign you in. Drive and Gmail are asked for separately, later, and only if you choose.</p><div class="or">or use email</div>`; });
   $("#f").onsubmit = async (e) => {
@@ -232,6 +233,7 @@ function login() {
 }
 function register() {
   $("#top").hidden = true;
+  config().then((c) => { if (c.public_demo) $("#f")?.insertAdjacentHTML("beforebegin", DEMO_NOTE); });
   app.innerHTML = `<div class="hero"><h1>Create your account</h1><p>If a family admin invited you, sign up with that email to join their family.</p></div>
   <form class="card" id="f"><label for="nm">Your name</label><input id="nm" required autocomplete="name">
   <label for="em">Email</label><input id="em" type="email" required autocomplete="email">
@@ -248,6 +250,7 @@ function register() {
     catch (er) { $("#er").textContent = er.message; }
   };
 }
+const DEMO_NOTE = `<div class="banner" role="note">Public demo with fictional data. Please don't enter real health information. Anything you add may be seen by other visitors and is wiped when the demo restarts.</div>`;
 const PRIVACY = `<p><b>Your data, your Drive.</b> Your family's health notes, reports, prescriptions and summaries are saved as files in a <b>SehatKatha</b> folder in your own storage (point it at your Google Drive folder to keep it in your Drive). The app's own database keeps only accounts, roles, who can see which profile, folder locations and an activity log with no health details.</p>
 <p>When you use AI features, the relevant text or image is sent to an AI service to process and is not stored by SehatKatha. Aadhaar and PAN images are never sent to AI.</p>`;
 async function setup() {
@@ -287,7 +290,7 @@ async function home() {
   const h = await api("/api/home");
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  app.innerHTML = `<section class="hero"><h1>${greet}, ${esc(ME.user.name)}</h1><p>${esc(ME.family.name)} · ${ME.role === "family_admin" ? "Family Admin" : "Family Member"}</p>
+  app.innerHTML = `${(await config()).public_demo ? DEMO_NOTE : ""}<section class="hero"><h1>${greet}, ${esc(ME.user.name)}</h1><p>${esc(ME.family.name)} · ${ME.role === "family_admin" ? "Family Admin" : "Family Member"}</p>
     <button class="bigmic" id="logbtn">🎤 Log</button>
     <form class="askbar" id="askf"><input id="askq" placeholder="Ask: When was Aarav last sick?" aria-label="Ask a question"><button>Ask</button></form></section>
   ${h.banners.map((b) => `<a class="banner ${b.kind === "alert" ? "red" : b.kind === "visit" ? "teal" : ""}" style="display:block;text-decoration:none" href="${b.kind === "visit" ? `#visit/${b.member_id}/${b.visit_id}` : b.kind === "alert" ? `#episode/${b.member_id}/${b.episode_id}` : `#insurance/${b.member_id}`}">${esc(b.text)}</a>`).join("")}

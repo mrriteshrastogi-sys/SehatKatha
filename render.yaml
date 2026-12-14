@@ -1,0 +1,22 @@
+# Render Blueprint: public demo of SehatKatha with fictional data.
+# Deploy: https://render.com/deploy?repo=https://github.com/mrriteshrastogi-sys/sehatkatha
+# The free plan has no disk, so everything resets on each restart or deploy (fine for a demo).
+services:
+  - type: web
+    name: sehatkatha-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /robots.txt
+    envVars:
+      - key: NODE_VERSION
+        value: "22.12.0"
+      - key: HOST
+        value: 0.0.0.0
+      - key: SEHATKATHA_PUBLIC_DEMO
+        value: "1"
+      - key: SEHATKATHA_ADMIN_PASSWORD   # admin login for owner@sehatkatha.example; Render makes a random one
+        generateValue: true
+      - key: ANTHROPIC_API_KEY           # optional: add it in the Render dashboard to turn AI on
+        sync: false

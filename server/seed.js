@@ -95,10 +95,16 @@ export function seedDemo() {
 
 // Fictional platform owner for the admin console (only with demo seeding). Real deployments set
 // PLATFORM_ADMIN_EMAILS in .env instead, or promote a user from the admin console.
+// The fictional platform owner. On a public demo (SEHATKATHA_PUBLIC_DEMO=1) its password must come from
+// SEHATKATHA_ADMIN_PASSWORD, never the published demo1234; without one the account isn't created.
 export function ensureDemoOwner() {
+  const pub = process.env.SEHATKATHA_PUBLIC_DEMO === "1";
+  const pw = pub ? process.env.SEHATKATHA_ADMIN_PASSWORD || "" : "demo1234";
+  if (pub && pw.length < 12) { console.warn("Public demo: set SEHATKATHA_ADMIN_PASSWORD (12+ characters) to create the admin login."); return; }
   S.mutateDb((d) => {
-    if (d.users.some((u) => u.email === "owner@sehatkatha.example")) return;
-    const { salt, hash } = S.hashPassword("demo1234");
+    const ex = d.users.find((u) => u.email === "owner@sehatkatha.example");
+    if (ex) { if (pub) Object.assign(ex, (({ salt, hash }) => ({ salt, pass_hash: hash }))(S.hashPassword(pw))); return; }
+    const { salt, hash } = S.hashPassword(pw);
     d.users.push({ id: S.id("u_"), email: "owner@sehatkatha.example", name: "Owner", salt, pass_hash: hash, platform_role: "admin", created_at: S.now() });
   });
 }

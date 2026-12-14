@@ -4,9 +4,19 @@ Voice-first family health diary. Speak or type what happened, and SehatKatha tur
 
 **Your data, your Drive.** Health records are saved as files in a `SehatKatha/` folder in storage you choose. The app's own database keeps only accounts, roles, access, folder pointers and an activity log (action and time, no health details).
 
-## Run it
+## Run it on your computer
 
-Requires Node 22.9 or newer. Settings go in a `.env` file next to `package.json` (copy `.env.example`); `npm start` reads it.
+1. Install **Node.js 22.9 or newer** (LTS from nodejs.org). Check it with `node -v`.
+2. Get the code: on GitHub press **Code → Download ZIP** and unzip it, or clone it:
+
+```bash
+git clone https://github.com/mrriteshrastogi-sys/sehatkatha.git
+```
+
+3. Open the `sehatkatha` folder in your IDE (VS Code: **File → Open Folder**), then open its terminal (**Terminal → New Terminal**).
+4. Install the dependencies, then start the app with the two commands below. Nothing else is required: without a `.env` file the app runs in demo mode, with no AI calls and storage in a local `data/` folder.
+   Optional settings, such as an AI key or Google sign-in, go in a `.env` file next to `package.json`; copy `.env.example` to start one.
+5. To stop the app, press `Ctrl+C` in that terminal. To start again with fresh demo data, delete the `data/` folder before `npm start`.
 
 ```bash
 npm install
@@ -22,6 +32,9 @@ Open http://localhost:3000. On first run, a **fictional** demo family is created
 |---|---|---|
 | ritesh@demo.local | demo1234 | Family Admin (sees everyone) |
 | priya@demo.local | demo1234 | Family Member (sees Aarav only) |
+| owner@sehatkatha.example | demo1234 | Platform owner: opens the admin console at http://localhost:3000/admin |
+
+If port 3000 is busy, start with another port, e.g. `PORT=3001 npm start` (Windows PowerShell: `$env:PORT=3001; npm start`).
 
 ## Web app and mobile app
 
@@ -169,6 +182,22 @@ The tools available are:
 
 `log_note` never saves anything. It returns a link that opens the note in Quick log, and the user confirms it there.
 Deleting, exporting and changing access are not exposed. Every call is logged as `MCP:<tool>` in the family's activity log.
+
+## Share it: public demo on Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/mrriteshrastogi-sys/sehatkatha)
+
+1. Click the button, sign in to Render with GitHub, and press **Apply**. `render.yaml` sets everything up.
+2. Wait for the deploy to finish (a few minutes), then share the `https://sehatkatha-demo-….onrender.com` link.
+3. Visitors log in with the fictional demo accounts on the login page. A banner asks them not to enter real health information.
+4. **Admin console:** open `/admin` and log in as `owner@sehatkatha.example`. Render generated a random password:
+   find it in the Render dashboard under **Environment → SEHATKATHA_ADMIN_PASSWORD**.
+   In public-demo mode, the `demo1234` admin password never works and is not shown.
+5. Optional: add `ANTHROPIC_API_KEY` under **Environment** to turn AI on. Without it the app runs in demo mode.
+
+The free plan has no disk, so the demo resets to the fictional family whenever Render restarts it.
+Render also restarts it after about 15 minutes of no visits, and the first visit after that takes about a minute to load.
+For real families, use a paid plan with a disk, set `SEHATKATHA_SEED=0` and `PLATFORM_ADMIN_EMAILS`, and set up Google sign-in with the public URL.
 
 ## Use it from your phone
 

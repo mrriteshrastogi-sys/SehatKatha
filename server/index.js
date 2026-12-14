@@ -1,3 +1,4 @@
+import { PUBLIC_DEMO, HTTPS } from "./env.js";
 import express from "express";
 import multer from "multer";
 import fs from "node:fs";
@@ -41,7 +42,7 @@ function cookie(req, name) { return (req.headers.cookie || "").split(/;\s*/).map
 function startSession(res, userId) {
   const t = crypto.randomBytes(24).toString("hex");
   sessions.set(t, userId); saveSessions();
-  res.setHeader("Set-Cookie", `sk=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 30}`);
+  res.setHeader("Set-Cookie", `sk=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 30}${HTTPS ? "; Secure" : ""}`);
 }
 const err = (status, message) => Object.assign(new Error(message), { status });
 
@@ -165,6 +166,7 @@ app.post("/api/drive/connect", (req, res) => {
 });
 app.post("/api/drive/disconnect", (req, res) => {
   const c = ctx(req); requireAdmin(c);
+  if (PUBLIC_DEMO) throw err(403, "Storage can't be disconnected in the public demo.");
   S.mutateDb((d) => { d.families.find((x) => x.id === c.family.id).drive_connected = false; });
   act(c, null, "DRIVE_DISCONNECTED");
   res.json({ ok: true });
@@ -938,7 +940,7 @@ app.get("/api/google/start", (req, res) => {
   try { res.redirect(G.authUrl(req, purpose, userId)); }
   catch (e) { back(res, purpose === "login" ? "login" : "settings", e.message); }
 });
-app.get("/api/config", (req, res) => res.json({ google_configured: G.configured(), ai: AI.aiEnabled() }));
+app.get("/api/config", (req, res) => res.json({ google_configured: G.configured(), ai: AI.aiEnabled(), public_demo: PUBLIC_DEMO }));
 app.get("/api/google/callback", async (req, res) => {
   const st = G.takeState(String(req.query.state || ""));
   if (!st) return back(res, "login", "That Google sign-in link expired. Please try again.");
