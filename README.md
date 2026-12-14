@@ -1,0 +1,150 @@
+# SehatKatha
+
+Voice-first family health diary. Speak or type what happened, and SehatKatha turns it into a clean record for each family member: illness episodes, readings, medicines, reports, doctor visits, long-term conditions, insurance, a Doctor View and an Emergency View.
+
+**Your data, your Drive.** Health records are saved as files in a `SehatKatha/` folder in storage you choose. The app's own database keeps only accounts, roles, access, folder pointers and an activity log (action and time, no health details).
+
+## Run it
+
+Requires Node 22.9 or newer. Settings go in a `.env` file next to `package.json` (copy `.env.example`); `npm start` reads it.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Open http://localhost:3000. On first run, a **fictional** demo family is created:
+
+| Login | Password | Role |
+|---|---|---|
+| ritesh@demo.local | demo1234 | Family Admin (sees everyone) |
+| priya@demo.local | demo1234 | Family Member (sees Aarav only) |
+
+## Web app and mobile app
+
+It's one app that adapts to the screen (design: Figma file "SehatKatha — Web & Mobile UX").
+
+- **Phone:** bottom tab bar (Home, Ask, a big centre mic for logging, Docs, Family).
+- **Computer:** left sidebar with Google Drive and Gmail status.
+
+It is an installable app (PWA):
+
+- **Android, Chrome:** menu → *Install app*.
+- **iPhone, Safari:** Share → *Add to Home Screen*.
+- **Computer, Chrome or Edge:** the install icon in the address bar, or *Settings → Install SehatKatha*.
+
+Only the app's code and styles are cached on the device. Health records and API responses are never cached.
+
+To try it on your phone, see "Use it from your phone" below.
+
+## AI (lowest-cost model)
+
+AI features use **Claude Haiku 5.5** (`claude-haiku-5-5`, $0.10 / $0.50 per million tokens): note structuring, Refine, document reading, Ask, doctor's-advice splitting and episode summaries. To turn them on, sign in once and restart with the profile flag:
+
+```bash
+ant auth login
+```
+
+```bash
+SEHATKATHA_USE_PROFILE=1 npm start
+```
+
+Alternatively, set an API key:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-... npm start
+```
+
+**Without credentials, the app runs in demo mode.** Simple rules stand in for the AI, so every screen still works. Document fields are filled in by hand in this mode.
+
+Every AI prompt says: *only structure, extract or summarise; never diagnose, assess severity or recommend treatment*. Advice questions get "I can only tell you what's in your records. Please ask your doctor." AI output is labelled and nothing is saved until you confirm. Aadhaar and PAN images are never sent to AI.
+
+## Google sign-in, Google Drive and Gmail
+
+With a Google OAuth client, SehatKatha offers:
+
+- **Continue with Google** on the log-in page (name and email only).
+- **Connect Google Drive.** Records live in a `SehatKatha` folder in your own Drive. The app asks only for the `drive.file` permission, so it can see only files it created, not the rest of your Drive.
+- **Connect Gmail.** "Send documents" can create a Gmail draft with the insurance or ID files attached. The app asks only for `gmail.compose`. It creates drafts and never sends; you press Send in Gmail.
+
+### One-time setup (about 10 minutes)
+
+1. Go to https://console.cloud.google.com, then create or pick a project.
+2. **APIs & Services → Library:** enable **Google Drive API** and **Gmail API**.
+3. **Google Auth Platform (OAuth consent screen):**
+   - App name: SehatKatha. User type: **External**.
+   - Add your support email.
+   - Under **Audience → Test users**, add every Google account that will use the app, including your own. While the app is in "Testing", only these accounts can sign in.
+4. **Data access (scopes):** add `openid`, `email`, `profile`, `.../auth/drive.file` and `.../auth/gmail.compose`.
+5. **Clients → Create client → Web application:**
+   - **Authorised redirect URI:** `http://localhost:3000/api/google/callback`
+   - If you also open the app another way, add that address's redirect URI too, for example `https://your-tunnel.example/api/google/callback`.
+6. Copy the client ID and client secret into `.env` (never into a chat or a commit):
+
+   ```bash
+   GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=GOCSPX-...
+   APP_URL=http://localhost:3000
+   ```
+
+7. Run `npm start`. The startup log should say `Google: sign-in, Drive and Gmail available`.
+
+Google shows an "app isn't verified" warning while the app is in Testing. Click **Continue**; this is expected for your own client.
+
+### How Drive sync works
+
+SehatKatha keeps a working copy under `data/drive-cache/` and syncs it with `My Drive/SehatKatha`:
+
+- each change uploads within a second;
+- a full two-way sync runs on connect, at startup and every 3 minutes;
+- for conflicts, the newer file wins.
+
+If you already used a local folder, its records are uploaded when you connect Drive. *Settings → Google account* shows the sync state and has **Sync now**, **Open in Drive** and **Disconnect**. Disconnecting does a final upload, then revokes the app's access. Your files stay in your Drive.
+
+### Without Google
+
+The app still works. Pick **Use a folder on this computer** at setup. To keep that folder in Drive anyway, install Google Drive for desktop and run:
+
+```bash
+SEHATKATHA_DRIVE_DIR="/path/to/Google Drive/My Drive" npm start
+```
+
+Each member gets `SehatKatha/<Name>/` with `health_record.json` plus `Reports`, `Prescriptions`, `Other`, `Insurance & IDs` and `Summaries` folders. There is also a `Family Insurance` folder and a `_family.json` index.
+
+## Use it from your phone
+
+1. Start the app with `HOST=0.0.0.0 npm start`.
+2. On a phone on the same Wi-Fi, open `http://<your computer's IP>:3000`.
+
+Everything works this way, with three exceptions:
+
+- **Voice input and Install app** need HTTPS on phones.
+- **Google sign-in** accepts only `localhost` or HTTPS redirect addresses.
+
+For the full mobile experience, use an HTTPS tunnel (for example `cloudflared tunnel --url http://localhost:3000`, or ngrok):
+
+1. Set `APP_URL` to the tunnel address.
+2. Add `<tunnel address>/api/google/callback` as a redirect URI in Google Cloud.
+3. Open the tunnel address on your phone.
+
+## Share with a doctor on the same Wi-Fi
+
+Doctor Brief and Emergency Card links (and their QR codes) are served by this computer. To let other devices on your network open them:
+
+```bash
+HOST=0.0.0.0 npm start
+```
+
+Revoked links stop working immediately.
+
+See `.env.example` for all settings.
+
+## Limits of the local version
+
+- Google features need your own OAuth client (above). Until Google verifies the app, only the test users you list can sign in.
+- Without Gmail connected, Send documents uses the share sheet, a mailto draft or downloads. The app never sends anything by itself.
+- A file edited in two places between syncs keeps the newer copy.
+- Voice input uses the browser's speech recognition (Chrome, Edge, Safari). Elsewhere, type or use your keyboard's mic.
