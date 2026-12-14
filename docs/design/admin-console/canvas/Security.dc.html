@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin security</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#10201e;background:#f6faf9}
+a{color:#0b5c56}a:hover{color:#0f766e}
+.card{background:#fff;border:1px solid #d5e3e0;border-radius:14px;padding:16px 18px}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:#e6f4f2;color:#0b5c56;white-space:nowrap}
+.chip.red{background:#fdecec;color:#a11d23}.chip.amber{background:#fff4e0;color:#7a4700}.chip.green{background:#e7f6ee;color:#14663f}.chip.grey{background:#eef1f0;color:#475451}
+.btn{font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:8px 14px;border-radius:10px;border:1.5px solid #0f766e;background:#fff;color:#0b5c56;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;white-space:nowrap}
+.btn.p{background:#0f766e;color:#fff}.btn.d{background:#c0262d;border-color:#c0262d;color:#fff}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px}
+.t th{text-align:left;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:#4b5d5a;padding:10px 12px;border-bottom:1px solid #d5e3e0;font-weight:700}
+.t td{padding:11px 12px;border-bottom:1px solid #eef3f2;vertical-align:top}
+.t tbody tr:last-child td{border-bottom:0}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.mute{color:#4b5d5a}
+.box{overflow-x:auto;background:#fff;border:1px solid #d5e3e0;border-radius:14px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 900px; background: #f6faf9">
+  <div style="flex: 1 1 264px; max-width: 100%; background: #0b2b28">
+    <dc-import name="AdminNav" active="security" pending="2" hint-size="100%,900px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; padding: 32px 36px 56px; box-sizing: border-box">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 18px">
+      <div style="flex: 1 1 420px">
+        <h1 style="margin: 0; font-size: 28px; font-weight: 800">Security</h1>
+        <p class="mute" style="margin: 4px 0 0; font-size: 15px">Live checks against this server: sign-in walls, admin-only areas, family isolation, revoked links, file paths, headers and more.</p>
+      </div>
+      <a class="btn p" href="#">Run again</a>
+    </div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px"><dc-import name="StatCard" label="Passed" value="14" note="" hint-size="100%,112px"></dc-import><dc-import name="StatCard" label="Failed" value="0" note="" hint-size="100%,112px"></dc-import><dc-import name="StatCard" label="Warnings" value="1" note="" hint-size="100%,112px"></dc-import><dc-import name="StatCard" label="Last run" value="2 h ago" note="owner@sehatkatha.example" hint-size="100%,112px"></dc-import></div><section class="card" style="padding: 6px 18px"><div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Private routes need a signed-in user</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">6 routes refused an anonymous request (401).</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Admin console refuses family users</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">A normal user got 403 from /api/admin/overview.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Families can't see each other's records</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">A user from Iyer family got 404 for a Khan family profile.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Family Members see only granted profiles</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">An ungranted profile returned 404.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Family Members can't change access</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">Family &amp; access returned 403 for a Family Member.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Revoked and unknown share links don't open</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">12 revoked links and 1 random link tested; none opened.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Files need sign-in and can't escape the member folder</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">Path traversal returned 400; anonymous file request returned 401.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Passwords and Google tokens never sent to the browser</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">Checked /api/me for 2 users and every admin data table.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Server and data files aren't downloadable</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">6 paths checked.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>No iframe embedding; camera and mic only for this site</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">X-Frame-Options: DENY · Permissions-Policy set.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Share links and app pages are not indexed</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">robots.txt and X-Robots-Tag: noindex.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>A small number of platform admins</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">2 platform admins.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>API tokens rotated within 90 days</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">7 active tokens, none older than 90 days.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #18794e">✓</span>
+  <div style="flex: 1; min-width: 0"><b>Served over HTTPS</b> <span class="chip green">pass</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">APP_URL is https://.</div></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid #eef3f2">
+  <span aria-hidden="true" style="width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: #b8740a">!</span>
+  <div style="flex: 1; min-width: 0"><b>A recent backup exists</b> <span class="chip amber">warn</span><div class="mute" style="font-size: 13.5px; margin-top: 2px">Last backup was 9 days ago. Take one at least weekly.</div></div>
+</div></section><h2 style="font-size: 20px; margin: 24px 0 12px">Emergency actions</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 14px">
+  <section class="card" style="flex: 1 1 320px; border-color: #f4b9bb"><b>Revoke every share link</b><p class="mute" style="margin: 4px 0 12px; font-size: 14px">All doctor briefs and emergency cards across every family stop opening. You type REVOKE to confirm.</p><a class="btn d" href="#">Revoke all links</a></section>
+  <section class="card" style="flex: 1 1 320px; border-color: #f4b9bb"><b>Sign out everyone</b><p class="mute" style="margin: 4px 0 12px; font-size: 14px">Ends every session except yours. Use after a suspected leak. People simply log in again.</p><a class="btn d" href="#">Sign out everyone</a></section>
+</div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1480}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

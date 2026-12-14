@@ -136,6 +136,8 @@ The console shows accounts, families, roles, access, share links (tokens hidden)
 | Integrations & email | Google status, redirect URI and scopes, Drive sync per family, email templates with a preview |
 | Settings | Sign-up open or by approval, sign-in methods, share-link expiry, REST API and MCP switches, support email |
 
+Screen designs: [docs/design/admin-console](docs/design/admin-console/README.md).
+
 ### Connect an AI assistant (MCP / REST)
 
 1. In **Admin → Settings**, turn on **MCP server** and/or **REST API**. Both are off by default, and turning one off stops it at once.

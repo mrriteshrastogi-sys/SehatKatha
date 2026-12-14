@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin activity and logs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#10201e;background:#f6faf9}
+a{color:#0b5c56}a:hover{color:#0f766e}
+.card{background:#fff;border:1px solid #d5e3e0;border-radius:14px;padding:16px 18px}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:#e6f4f2;color:#0b5c56;white-space:nowrap}
+.chip.red{background:#fdecec;color:#a11d23}.chip.amber{background:#fff4e0;color:#7a4700}.chip.green{background:#e7f6ee;color:#14663f}.chip.grey{background:#eef1f0;color:#475451}
+.btn{font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:8px 14px;border-radius:10px;border:1.5px solid #0f766e;background:#fff;color:#0b5c56;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;white-space:nowrap}
+.btn.p{background:#0f766e;color:#fff}.btn.d{background:#c0262d;border-color:#c0262d;color:#fff}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px}
+.t th{text-align:left;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:#4b5d5a;padding:10px 12px;border-bottom:1px solid #d5e3e0;font-weight:700}
+.t td{padding:11px 12px;border-bottom:1px solid #eef3f2;vertical-align:top}
+.t tbody tr:last-child td{border-bottom:0}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.mute{color:#4b5d5a}
+.box{overflow-x:auto;background:#fff;border:1px solid #d5e3e0;border-radius:14px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 900px; background: #f6faf9">
+  <div style="flex: 1 1 264px; max-width: 100%; background: #0b2b28">
+    <dc-import name="AdminNav" active="activity" pending="2" hint-size="100%,900px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; padding: 32px 36px 56px; box-sizing: border-box">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 18px">
+      <div style="flex: 1 1 420px">
+        <h1 style="margin: 0; font-size: 28px; font-weight: 800">Activity &amp; logs</h1>
+        <p class="mute" style="margin: 4px 0 0; font-size: 15px">What people did in the app (no health details), plus system logs: sign-ins, admin actions, API calls and errors.</p>
+      </div>
+      <a class="btn " href="#">Download CSV</a>
+    </div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px"><a href="#" style="padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: none; background: #0f766e; color: #fff; border: 1px solid #0f766e">Family activity</a><a href="#" style="padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: none; background: #fff; color: #10201e; border: 1px solid #d5e3e0">All system logs</a><a href="#" style="padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: none; background: #fff; color: #10201e; border: 1px solid #d5e3e0">Sign-ins</a><a href="#" style="padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: none; background: #fff; color: #10201e; border: 1px solid #d5e3e0">Admin actions</a><a href="#" style="padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: none; background: #fff; color: #10201e; border: 1px solid #d5e3e0">API &amp; MCP calls</a><a href="#" style="padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: none; background: #fff; color: #10201e; border: 1px solid #d5e3e0">Errors</a></div><div style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px"><label style="flex: 0 1 200px"><span style="position: absolute; left: -9999px">Family</span><select style="width: 100%; font: inherit; font-size: 15px; min-height: 42px; padding: 8px 10px; border: 1.5px solid #d5e3e0; border-radius: 10px; background: #fff"><option>All families</option></select></label><label style="flex: 0 1 200px"><span style="position: absolute; left: -9999px">Action</span><select style="width: 100%; font: inherit; font-size: 15px; min-height: 42px; padding: 8px 10px; border: 1.5px solid #d5e3e0; border-radius: 10px; background: #fff"><option>All actions</option></select></label><label style="flex: 0 1 200px"><span style="position: absolute; left: -9999px">Period</span><select style="width: 100%; font: inherit; font-size: 15px; min-height: 42px; padding: 8px 10px; border: 1.5px solid #d5e3e0; border-radius: 10px; background: #fff"><option>Last 7 days</option></select></label></div><div class="box"><table class="t">
+<thead><tr><th scope="col" style="width: 15%">When</th><th scope="col" style="width: 14%">Family</th><th scope="col" style="width: 20%">User</th><th scope="col" style="width: 19%">Action</th><th scope="col" style="width: 14%">Profile</th><th scope="col" style="width: 18%">Doc type</th></tr></thead>
+<tbody>
+<tr><td>14 Dec 2026, 18:42</td><td>Iyer family</td><td>ravi.iyer@example.test</td><td class="mono">MCP:ask_records</td><td class="mono">p_aarav</td><td class="mute">—</td></tr>
+<tr><td>14 Dec 2026, 17:05</td><td>Kulkarni family</td><td>asha.k@example.test</td><td class="mono">LOG_CONFIRMED</td><td class="mono">p_dadi</td><td class="mute">—</td></tr>
+<tr><td>14 Dec 2026, 16:31</td><td>Kulkarni family</td><td>asha.k@example.test</td><td class="mono">DOCUMENT_FILED</td><td class="mono">p_dadi</td><td class="mute">prescription</td></tr>
+<tr><td>14 Dec 2026, 12:10</td><td>Sharma family</td><td>neha.s@example.test</td><td class="mono">SHARE_CREATED</td><td class="mono">p_ishaan</td><td class="mute">—</td></tr>
+<tr><td>13 Dec 2026, 21:48</td><td>Iyer family</td><td>meera.iyer@example.test</td><td class="mono">VISIT_PREPARED</td><td class="mono">p_aarav</td><td class="mute">—</td></tr>
+<tr><td>13 Dec 2026, 09:02</td><td>Khan family</td><td>imran.k@example.test</td><td class="mono">ACCESS_CHANGED</td><td class="mono">p_zara</td><td class="mute">—</td></tr>
+<tr><td>12 Dec 2026, 19:20</td><td>Sharma family</td><td>neha.s@example.test</td><td class="mono">SHARE_REVOKED</td><td class="mono">p_ishaan</td><td class="mute">—</td></tr>
+</tbody>
+</table></div><p class="mute" style="margin: 10px 0 0; font-size: 13px; line-height: 1.5">Error entries keep the route and status only, never what was sent. The server keeps the newest 2,000 system events.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
