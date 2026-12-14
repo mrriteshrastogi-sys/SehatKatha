@@ -153,7 +153,8 @@ function lineChart(svg, pts, { unit = "", target = "" } = {}) {
 const routes = { login, register, setup, home, log, member, episode, upload, ask, doctor, emergency, visit, visitnew, condition, insurance, family, profile, settings };
 async function router() {
   const [hpath, hquery = ""] = location.hash.slice(1).split("?");
-  const msg = new URLSearchParams(hquery).get("msg");
+  const hq = new URLSearchParams(hquery), msg = hq.get("msg");
+  window.__draft = hq.get("draft") || window.__draft || null;
   if (hquery) { history.replaceState(null, "", "#" + (hpath || "home")); if (msg) setTimeout(() => toast(msg, 5200), 300); }
   const [name, ...args] = (hpath || "home").split("/").map(decodeURIComponent);
   window.scrollTo(0, 0);
@@ -162,6 +163,7 @@ async function router() {
     if (!ME && !["login", "register"].includes(name)) {
       try { ME = await api("/api/me"); } catch { return; }
     }
+    if (ME && ME.platform_admin && !ME.family && !["login", "register", "settings"].includes(name)) { location.href = "/admin"; return; }
     if (ME && (!ME.family || !ME.family.drive_connected) && !["login", "register", "setup", "settings"].includes(name)) return go("setup");
     $("#top").hidden = !ME || !ME.family;
     shell(name);
@@ -200,7 +202,7 @@ function shell(name) {
   const mailLine = gm ? `<span class="dot ok"></span><b>Gmail</b> · drafts on` : `<span class="dot"></span><b>Gmail</b> · <a href="#settings">connect</a>`;
   $("#side").innerHTML = `<a class="brand" href="#home"><i>${svg("home").replace('stroke="currentColor"', 'stroke="#fff"')}</i>SehatKatha</a>
     ${n("log", "#log", "New log", "mic", "cta")}${n("home", "#home", "Home", "home")}${n("ask", "#ask", "Ask your records", "ask")}${n("upload", "#upload", "Upload a document", "docs")}
-    ${admin ? n("family", "#family", "Family &amp; access", "family") : ""}${n("settings", "#settings", "Settings", "settings")}
+    ${admin ? n("family", "#family", "Family &amp; access", "family") : ""}${n("settings", "#settings", "Settings", "settings")}${ME.platform_admin ? `<a class="nav" href="/admin">${svg("settings")}Admin console</a>` : ""}
     <div class="conn"><div>${driveLine}</div><div style="margin-top:6px">${mailLine}</div></div>
     <div class="who">${esc(ME.user.name)} · ${admin ? "Family Admin" : "Family Member"}</div>`;
 }
@@ -219,12 +221,12 @@ function login() {
   <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
   <p class="err" id="er"></p><button class="primary" style="width:100%">Log in</button>
   <p style="margin-top:12px">New here? <a href="#register">Create an account</a></p></form>
-  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — ritesh@demo.local / demo1234<br>Family Member (Aarav only) — priya@demo.local / demo1234</div>`;
+  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — ritesh@demo.local / demo1234<br>Family Member (Aarav only) — priya@demo.local / demo1234<br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</div>`;
   config().then((c) => { if (c.google_configured && $("#gsign")) $("#gsign").innerHTML = `<a class="btn gbtn" href="/api/google/start?purpose=login">${GLOGO} Continue with Google</a>
     <p class="mute" style="margin:8px 0 0">Google shares only your name and email to sign you in. Drive and Gmail are asked for separately, later, and only if you choose.</p><div class="or">or use email</div>`; });
   $("#f").onsubmit = async (e) => {
     e.preventDefault();
-    try { await api("/api/login", { body: { email: $("#em").value, password: $("#pw").value } }); invalidate(); await refreshMe(); go("home"); }
+    try { await api("/api/login", { body: { email: $("#em").value, password: $("#pw").value } }); invalidate(); await refreshMe(); if (ME.platform_admin && !ME.family) { location.href = "/admin"; return; } go("home"); }
     catch (er) { $("#er").textContent = er.message; }
   };
 }
@@ -238,7 +240,11 @@ function register() {
   <p class="mute" style="margin-top:10px">Have a Google account? You can also <a href="#login">continue with Google</a> on the log-in page.</p><p style="margin-top:12px"><a href="#login">I already have an account</a></p></form>`;
   $("#f").onsubmit = async (e) => {
     e.preventDefault();
-    try { await api("/api/register", { body: { name: $("#nm").value, email: $("#em").value, password: $("#pw").value } }); await refreshMe(); go(ME.family ? "home" : "setup"); }
+    try {
+      const r = await api("/api/register", { body: { name: $("#nm").value, email: $("#em").value, password: $("#pw").value } });
+      if (r.pending) { app.innerHTML = `<div class="hero"><h1>Thanks — you're on the list</h1><p>New accounts need a quick approval from the SehatKatha team. You'll be able to log in once it's approved.</p></div><p><a class="btn" href="#login">Back to log in</a></p>`; return; }
+      await refreshMe(); go(ME.family ? "home" : "setup");
+    }
     catch (er) { $("#er").textContent = er.message; }
   };
 }
@@ -306,6 +312,15 @@ async function log(memberId) {
   <div class="row" style="margin-top:12px"><button type="button" id="refine">✨ Refine my note</button><button type="button" class="primary grow" id="go">Continue</button></div><p class="err" id="er"></p></div>
   <div id="confirm"></div>`;
   bindMics();
+  if (window.__draft) {
+    const id = window.__draft; window.__draft = null;
+    try {
+      const dr = await api(`/api/drafts/${encodeURIComponent(id)}`);
+      $("#note").value = dr.text; if (dr.member_id && memberName(dr.member_id)) $("#who").value = dr.member_id;
+      $("#refbox").innerHTML = `<div class="banner teal">Your AI assistant suggested this note. Check it, then press Continue — nothing is saved until you confirm.</div>`;
+      api(`/api/drafts/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+    } catch (e) { toast(e.message); }
+  }
   let chosen = null; // refined text chosen by the user
   $("#note").oninput = () => { chosen = null; $("#refbox").innerHTML = ""; };
   $("#refine").onclick = async () => {
@@ -1205,7 +1220,9 @@ async function settings() {
   <div class="card" id="gcard"><h3 style="margin-top:0">Google account</h3>${googleRows(admin)}</div>
   <div class="card installcard" id="inst" hidden><div class="grow"><b>Install SehatKatha</b><p class="mute">Add it to your phone's home screen or your computer's dock. It opens like an app.</p></div><button type="button" class="primary small" id="instb">Install</button></div>
   <div class="card"><h3 style="margin-top:0">AI</h3><p>${ME.ai.enabled ? `On · model <code>${esc(ME.ai.model)}</code> (lowest-cost Claude model)` : `Demo mode — AI is off. Set ANTHROPIC_API_KEY and restart to turn it on.`}</p></div>
+  <div class="card" id="tokcard" hidden></div>
   <div class="card"><h3 style="margin-top:0">Privacy</h3>${PRIVACY}</div>
+  ${ME.platform_admin ? `<a class="btn primary" href="/admin" style="width:100%;margin-bottom:10px">Open the admin console</a>` : ""}
   ${admin ? `<a class="btn" href="#family" style="width:100%">Family &amp; Access</a>` : ""}
   ${admin ? `<h2>Activity log</h2><div class="card scroll" id="act"><p class="mute">Loading…</p></div>` : ""}
   <p class="mute">Signed in as ${esc(ME.user.email)} · ${admin ? "Family Admin" : "Family Member"}</p><button type="button" id="lo" style="width:100%">Log out</button>`;
@@ -1213,11 +1230,38 @@ async function settings() {
   $("#disc") && ($("#disc").onclick = async () => { if (!confirm("Disconnect storage? Logging stops until you reconnect. Files stay in the folder.")) return; await api("/api/drive/disconnect", { body: {} }); invalidate(); router(); });
   $("#conn") && ($("#conn").onclick = () => go("setup"));
   bindGoogle();
+  tokensCard();
   if (window.__installPrompt) { $("#inst").hidden = false; $("#instb").onclick = async () => { const p = window.__installPrompt; window.__installPrompt = null; p.prompt(); await p.userChoice.catch(() => {}); $("#inst").hidden = true; }; }
   if (admin) {
     const acts = await api("/api/activity").catch(() => []);
     $("#act").innerHTML = acts.length ? `<table><thead><tr><th>When</th><th>Action</th><th>Member</th><th>By</th></tr></thead><tbody>${acts.map((a) => `<tr><td>${esc(fmtDT(a.created_at))}</td><td>${esc(a.action)}${a.doc_type ? " · " + esc(a.doc_type) : ""}${a.doc_types?.length ? " · " + esc(a.doc_types.join(", ")) : ""}</td><td>${esc(a.member)}</td><td>${esc(a.user)}</td></tr>`).join("")}</tbody></table>` : `<p class="mute">No activity yet.</p>`;
   }
+}
+
+// Personal tokens for AI assistants (MCP / REST). Shown only when the platform owner turned them on.
+async function tokensCard() {
+  const box = $("#tokcard"); if (!box) return;
+  const t = await api("/api/tokens").catch(() => null);
+  if (!t || (!t.api_enabled && !t.mcp_enabled)) return;
+  box.hidden = false;
+  box.innerHTML = `<h3 style="margin-top:0">AI assistants</h3>
+  <p class="mute">Connect Claude or another assistant to your records. It sees only the profiles you can see, can't delete anything, and any note it suggests waits for you to confirm here. Not medical advice.</p>
+  ${t.tokens.length ? `<ul class="tl">${t.tokens.map((k) => `<li><div class="grow"><div class="t">${esc(k.name)}</div><div class="s"><code>${esc(k.prefix)}…</code> · used ${esc(k.last_used_at ? ago(k.last_used_at) : "never")} · expires ${esc(fmtDate(k.expires_at))}</div></div><button type="button" class="small ghost" data-rt="${k.id}">Revoke</button></li>`).join("")}</ul>` : ""}
+  <div id="newtok"></div>
+  <div class="row"><input id="tokname" class="grow" placeholder="Name, e.g. Claude on my laptop" aria-label="Token name"><button type="button" class="small" id="mktok">Create token</button></div>
+  ${t.mcp_enabled ? `<p class="mute" style="overflow-wrap:anywhere">MCP address: <code>${esc(t.mcp_url)}</code></p>` : ""}`;
+  $$("[data-rt]", box).forEach((b) => (b.onclick = async () => { if (!confirm("Revoke this token? The assistant using it stops working.")) return; await api(`/api/tokens/${b.dataset.rt}`, { method: "DELETE" }).catch((e) => toast(e.message)); tokensCard(); }));
+  $("#mktok").onclick = async (e) => {
+    const done = busy(e.target, "Creating…");
+    try {
+      const r = await api("/api/tokens", { body: { name: $("#tokname").value } });
+      await tokensCard();
+      $("#newtok").innerHTML = `<div class="banner teal"><p>Copy this token now — it won't be shown again. Treat it like a password.</p><p style="overflow-wrap:anywhere"><code id="tokv">${esc(r.token)}</code></p>
+        ${t.mcp_enabled ? `<p class="mute" style="overflow-wrap:anywhere">Claude Code: <code>claude mcp add --transport http sehatkatha ${esc(t.mcp_url)} --header "Authorization: Bearer ${esc(r.token)}"</code></p>` : ""}
+        <button type="button" class="small" id="cpt">Copy token</button></div>`;
+      $("#cpt").onclick = () => navigator.clipboard?.writeText(r.token).then(() => toast("Copied."), () => toast("Select the token and copy it."));
+    } catch (er) { done(); toast(er.message); }
+  };
 }
 
 function googleRows(admin) {

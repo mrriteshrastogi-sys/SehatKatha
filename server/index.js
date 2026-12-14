@@ -8,8 +8,10 @@ import QRCode from "qrcode";
 import * as S from "./store.js";
 import * as AI from "./ai.js";
 import * as L from "./logic.js";
-import { seedDemo } from "./seed.js";
+import { seedDemo, ensureDemoOwner } from "./seed.js";
 import * as G from "./google.js";
+import { mountAdmin } from "./admin.js";
+import { settings as platformSettings, isPlatformAdmin, plog } from "./platform.js";
 S.hooks.onWrite = G.queuePush;
 S.hooks.onRename = G.renameRemote;
 
@@ -17,6 +19,16 @@ const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || "127.0.0.1";
 const app = express();
 app.use(express.json({ limit: "2mb" }));
+// Browser protections (Settings → Browser security): no iframe embedding; camera and mic only for this app.
+app.use((req, res, next) => {
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+  if (/^\/(api|brief|card|admin|mcp)/.test(req.path)) res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  next();
+});
+app.get("/robots.txt", (req, res) => res.type("text/plain").send("User-agent: *\nDisallow: /brief/\nDisallow: /card/\nDisallow: /api/\nDisallow: /admin\nDisallow: /mcp\n"));
 const TMP = path.join(os.tmpdir(), "sehatkatha-uploads");
 fs.mkdirSync(TMP, { recursive: true });
 const upload = multer({ dest: TMP, limits: { fileSize: 20 * 1024 * 1024, files: 60 } });
@@ -40,6 +52,8 @@ function ctx(req, { needFamily = true } = {}) {
   const d = S.db();
   const user = d.users.find((u) => u.id === uid);
   if (!user) throw err(401, "Please log in.");
+  if (user.deactivated) throw err(403, "This account has been deactivated. Contact SehatKatha support.");
+  if (user.pending) throw err(403, "Your account is waiting for approval by the SehatKatha team.");
   const membership = d.memberships.find((m) => m.user_id === uid && m.status === "active");
   const family = membership && d.families.find((f) => f.id === membership.family_id);
   if (needFamily && !family) throw err(409, "Create or join a family first.");
@@ -62,17 +76,22 @@ const act = (c, memberId, action, extra) => S.logActivity(c.family.id, c.user.id
 app.post("/api/register", (req, res) => {
   const { name, email, password } = req.body || {};
   const em = String(email || "").trim().toLowerCase();
+  const ps = platformSettings();
+  if (!ps.login_password) throw err(403, "Email sign-up is turned off. Use “Continue with Google”.");
   if (!name || !/^\S+@\S+\.\S+$/.test(em) || String(password || "").length < 6) throw err(400, "Enter your name, a valid email and a password of 6+ characters.");
   const user = S.mutateDb((d) => {
     if (d.users.some((u) => u.email === em)) throw err(409, "An account with this email already exists. Log in instead.");
     const { salt, hash } = S.hashPassword(password);
     const u = { id: S.id("u_"), email: em, name: String(name).trim(), salt, pass_hash: hash, created_at: S.now() };
     d.users.push(u);
-    // Accept a pending invite for this email.
+    // Accept a pending invite for this email (invited people never wait for approval).
     const inv = d.memberships.find((m) => m.status === "invited" && m.email === em);
     if (inv) { inv.user_id = u.id; inv.status = "active"; }
+    else if (ps.signup_mode === "approval") u.pending = true;
     return u;
   });
+  plog("auth", "USER_REGISTERED", { pending: !!user.pending });
+  if (user.pending) return res.json({ ok: true, pending: true });
   startSession(res, user.id);
   res.json({ ok: true });
 });
@@ -81,8 +100,14 @@ app.post("/api/login", (req, res) => {
   const u = S.db().users.find((x) => x.email === em);
   if (u && !u.pass_hash) throw err(401, "This account uses Google sign-in. Tap “Continue with Google”.");
   if (!u || !S.checkPassword(String(req.body?.password || ""), u)) throw err(401, "Email or password is wrong.");
+  if (u.deactivated) throw err(403, "This account has been deactivated. Contact SehatKatha support.");
+  if (u.pending) throw err(403, "Your account is waiting for approval by the SehatKatha team. You'll get access once it's approved.");
+  const admin = isPlatformAdmin(u);
+  if (!platformSettings().login_password && !admin) throw err(403, "Email sign-in is turned off. Use “Continue with Google”.");
+  S.mutateDb((d) => { const x = d.users.find((y) => y.id === u.id); if (x) x.last_login_at = S.now(); });
+  if (admin) plog("auth", "ADMIN_LOGIN", { user: u.email });
   startSession(res, u.id);
-  res.json({ ok: true });
+  res.json({ ok: true, platform_admin: admin });
 });
 app.post("/api/logout", (req, res) => {
   sessions.delete(cookie(req, "sk") || ""); saveSessions();
@@ -94,6 +119,7 @@ app.get("/api/me", (req, res) => {
   const c = ctx(req, { needFamily: false });
   res.json({
     user: { id: c.user.id, name: c.user.name, email: c.user.email },
+    platform_admin: isPlatformAdmin(c.user),
     family: c.family ? { id: c.family.id, name: c.family.name, drive_connected: !!c.family.drive_connected, drive_root: c.isAdmin ? c.family.drive_root : null } : null,
     role: c.membership?.role || null,
     members: c.accessible.map((p) => ({ id: p.id, name: p.display_name, relation: p.relation })),
@@ -574,7 +600,7 @@ app.get("/api/members/:id/doctor-view", (req, res) => {
   res.json({ view: dv, speech: L.briefText(dv), share: shares[0] || null });
 });
 
-function shareUrl(req, token, kind) { return `${req.protocol}://${req.get("host")}/${kind === "card" ? "card" : "brief"}/${token}`; }
+function shareUrl(req, token, kind) { return `${(process.env.APP_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "")}/${kind === "card" ? "card" : "brief"}/${token}`; }
 
 app.post("/api/members/:id/share/:kind/:action", async (req, res) => {
   const c = ctx(req); requireDrive(c);
@@ -590,7 +616,7 @@ app.post("/api/members/:id/share/:kind/:action", async (req, res) => {
     share = { share_id: S.id("sh_"), kind, file: rel, token: crypto.randomBytes(18).toString("base64url"), status: "Generated", created_at: S.now(), created_by: c.user.id, shared_at: null, revoked_at: null };
     S.mutateRecord(c.family, p, (r) => r.shares.push(share));
     // DB keeps only the pointer needed to serve the link (no content).
-    S.mutateDb((d) => d.shares.push({ token: share.token, family_id: c.family.id, member_profile_id: p.id, share_id: share.share_id, kind, status: "Generated" }));
+    S.mutateDb((d) => d.shares.push({ token: share.token, family_id: c.family.id, member_profile_id: p.id, share_id: share.share_id, kind, status: "Generated", created_at: share.created_at }));
     act(c, p.id, kind === "brief" ? "BRIEF_GENERATED" : "EMERGENCY_CARD_GENERATED");
   } else if (action === "share" || action === "revoke") {
     const sid = req.body?.share_id;
@@ -622,6 +648,8 @@ for (const kind of ["brief", "card"]) {
     const rec = S.readRecord(fam, prof);
     const row = rec.shares.find((x) => x.share_id === s.share_id);
     if (!row || row.status !== "Shared") return gone();
+    const maxDays = platformSettings(d).share_expiry_days; // owner setting: links expire after N days
+    if (maxDays && Date.parse(row.shared_at || row.created_at) < Date.now() - maxDays * 864e5) return gone();
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Robots-Tag", "noindex");
     res.sendFile(S.filePath(fam, prof, row.file));
@@ -899,6 +927,7 @@ app.get("/api/activity", (req, res) => {
 const back = (res, hash, msg) => res.redirect(`/#${hash}${msg ? "?msg=" + encodeURIComponent(msg) : ""}`);
 app.get("/api/google/start", (req, res) => {
   const purpose = ["login", "drive", "gmail"].includes(req.query.purpose) ? req.query.purpose : "login";
+  if (purpose === "login" && !platformSettings().login_google) return back(res, "login", "Google sign-in is turned off.");
   let userId = null;
   if (purpose !== "login" && !sessions.get(cookie(req, "sk") || "")) return back(res, "login", "Please log in first.");
   if (purpose !== "login") {
@@ -921,12 +950,16 @@ app.get("/api/google/callback", async (req, res) => {
       const email = String(claims.email).toLowerCase();
       const user = S.mutateDb((d) => {
         let u = d.users.find((x) => x.google_sub === claims.sub) || (claims.email_verified ? d.users.find((x) => x.email === email) : null);
+        const isNew = !u;
         if (!u) { u = { id: S.id("u_"), email, name: claims.name || email.split("@")[0], salt: null, pass_hash: null, created_at: S.now() }; d.users.push(u); }
-        u.google_sub = claims.sub; u.google_email = email;
+        u.google_sub = claims.sub; u.google_email = email; u.last_login_at = S.now();
         const inv = d.memberships.find((m) => m.status === "invited" && m.email === email);
         if (inv) { inv.user_id = u.id; inv.status = "active"; }
-        return u;
+        else if (isNew && platformSettings().signup_mode === "approval") u.pending = true;
+        return { ...u };
       });
+      if (user.deactivated) return back(res, "login", "This account has been deactivated. Contact SehatKatha support.");
+      if (user.pending) return back(res, "login", "Thanks for signing up. Your account is waiting for approval by the SehatKatha team.");
       startSession(res, user.id);
       return back(res, "home");
     }
@@ -1002,17 +1035,21 @@ app.post("/api/members/:id/gmail-draft", async (req, res) => {
   res.json({ ok: true, ...r });
 });
 
+// ------------------------------------------------------------------ platform admin console, API tokens, REST API, MCP
+mountAdmin(app, { sessions, saveSessions, cookie, err, port: PORT, host: HOST });
+
 // ------------------------------------------------------------------ static + errors
 const here = path.dirname(new URL(import.meta.url).pathname);
+app.get(["/admin", "/admin/"], (req, res) => res.sendFile(path.join(here, "..", "public", "admin.html")));
 app.use(express.static(path.join(here, "..", "public"), { index: "index.html" }));
 app.use((e, req, res, next) => {
   const status = e.status || (e.type === "entity.too.large" ? 413 : e.code === "LIMIT_FILE_SIZE" ? 413 : 500);
-  if (status >= 500) console.error(e);
+  if (status >= 500) { console.error(e); plog("error", "SERVER_ERROR", { route: `${req.method} ${req.route?.path || req.path.replace(/\/(m|f|u|ms|ep|v|pt|sh|tok)_[\w-]+/g, "/:id")}`, status, kind: e.name || "Error" }); }
   res.status(status).json({ error: status >= 500 && !e.status ? "Something went wrong. Please try again." : e.message });
 });
 
 AI.initAI();
-if (process.env.SEHATKATHA_SEED !== "0") seedDemo();
+if (process.env.SEHATKATHA_SEED !== "0") { seedDemo(); ensureDemoOwner(); }
 app.listen(PORT, HOST, () => {
   console.log(`SehatKatha running at http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`);
   console.log(`Storage (your "Drive"): ${S.DRIVE_DIR}`);

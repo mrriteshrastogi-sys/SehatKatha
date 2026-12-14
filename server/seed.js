@@ -92,3 +92,13 @@ export function seedDemo() {
   S.mutateDb((x) => { x.memberships.find((m) => m.id === msA.id).linked_member_profile_id = R.id; });
   console.log(`Seeded fictional demo family (${today()}). Log in as ritesh@demo.local / demo1234 (Admin) or priya@demo.local / demo1234 (Family Member, Aarav only).`);
 }
+
+// Fictional platform owner for the admin console (only with demo seeding). Real deployments set
+// PLATFORM_ADMIN_EMAILS in .env instead, or promote a user from the admin console.
+export function ensureDemoOwner() {
+  S.mutateDb((d) => {
+    if (d.users.some((u) => u.email === "owner@sehatkatha.example")) return;
+    const { salt, hash } = S.hashPassword("demo1234");
+    d.users.push({ id: S.id("u_"), email: "owner@sehatkatha.example", name: "Owner", salt, pass_hash: hash, platform_role: "admin", created_at: S.now() });
+  });
+}

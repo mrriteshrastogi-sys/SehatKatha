@@ -114,6 +114,60 @@ SEHATKATHA_DRIVE_DIR="/path/to/Google Drive/My Drive" npm start
 
 Each member gets `SehatKatha/<Name>/` with `health_record.json` plus `Reports`, `Prescriptions`, `Other`, `Insurance & IDs` and `Summaries` folders. There is also a `Family Insurance` folder and a `_family.json` index.
 
+## Admin console (for the person running SehatKatha)
+
+Open **http://localhost:3000/admin** and log in with a platform-admin account. In the demo that is the fictional
+`owner@sehatkatha.example` / `demo1234`. To make your own account an admin, add it to `PLATFORM_ADMIN_EMAILS` in `.env`.
+You can also promote an existing user from **Users**.
+
+The console shows accounts, families, roles, access, share links (tokens hidden), logs and system health.
+**It never shows health content.** Symptoms, readings, medicines, documents and AI answers stay in each family's Drive.
+
+| Screen | What you can do |
+|---|---|
+| Overview | Counts, alerts, system status, recent events |
+| Users | Search; make or remove a platform admin; deactivate or reactivate; approve or reject sign-ups |
+| Families | Directory; people and roles; transfer Family Admin; revoke a family's links; activity CSV |
+| Data | Read-only tables of the app database, with secrets hidden |
+| Activity & logs | Family activity with filters; sign-ins, admin actions, API/MCP calls, errors |
+| Security | Live checks (sign-in walls, admin-only areas, isolation, revoked links, path traversal, headers…); revoke every link; sign everyone out |
+| Backup & restore | Back up, verify, download and restore the app database (restore needs you to type RESTORE and saves a safety backup first) |
+| API & MCP | Tools offered, tokens (and revoke), recent calls, connection examples |
+| Integrations & email | Google status, redirect URI and scopes, Drive sync per family, email templates with a preview |
+| Settings | Sign-up open or by approval, sign-in methods, share-link expiry, REST API and MCP switches, support email |
+
+### Connect an AI assistant (MCP / REST)
+
+1. In **Admin → Settings**, turn on **MCP server** and/or **REST API**. Both are off by default, and turning one off stops it at once.
+2. In the app, each user opens **Settings → AI assistants** and creates a token. Tokens start with `skt_`, expire after 90 days, and are shown only once.
+3. To connect Claude Code:
+
+```bash
+claude mcp add --transport http sehatkatha http://localhost:3000/mcp --header "Authorization: Bearer skt_..."
+```
+
+To call the REST API with curl:
+
+```bash
+curl -H "Authorization: Bearer skt_..." http://localhost:3000/api/v1/members
+```
+
+Every call runs as that user, with the same access rules as the app. A Family Member's assistant sees only their granted profiles.
+The tools available are:
+
+- `list_my_members`
+- `get_member_summary`
+- `get_active_episodes`
+- `ask_records`
+- `get_doctor_brief`
+- `log_note`
+- `add_visit_point`
+- `create_share_link`
+- `revoke_share`
+
+`log_note` never saves anything. It returns a link that opens the note in Quick log, and the user confirms it there.
+Deleting, exporting and changing access are not exposed. Every call is logged as `MCP:<tool>` in the family's activity log.
+
 ## Use it from your phone
 
 1. Start the app with `HOST=0.0.0.0 npm start`.
