@@ -221,7 +221,7 @@ function login() {
   <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
   <p class="err" id="er"></p><button class="primary" style="width:100%">Log in</button>
   <p style="margin-top:12px">New here? <a href="#register">Create an account</a></p></form>
-  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — ritesh@demo.local / demo1234<br>Family Member (Aarav only) — priya@demo.local / demo1234<span id="ownerhint"><br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</span></div>`;
+  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — subham@demo.local / demo1234<br>Family Member (Aarav only) — priya@demo.local / demo1234<span id="ownerhint"><br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</span></div>`;
   config().then((c) => { if (c.public_demo) { $("#ownerhint")?.remove(); $("#f")?.insertAdjacentHTML("beforebegin", DEMO_NOTE); } });
   config().then((c) => { if (c.google_configured && $("#gsign")) $("#gsign").innerHTML = `<a class="btn gbtn" href="/api/google/start?purpose=login">${GLOGO} Continue with Google</a>
     <p class="mute" style="margin:8px 0 0">Google shares only your name and email to sign you in. Drive and Gmail are asked for separately, later, and only if you choose.</p><div class="or">or use email</div>`; });

@@ -30,7 +30,7 @@ Open http://localhost:3000. On first run, a **fictional** demo family is created
 
 | Login | Password | Role |
 |---|---|---|
-| ritesh@demo.local | demo1234 | Family Admin (sees everyone) |
+| subham@demo.local | demo1234 | Family Admin (sees everyone) |
 | priya@demo.local | demo1234 | Family Member (sees Aarav only) |
 | owner@sehatkatha.example | demo1234 | Platform owner: opens the admin console at http://localhost:3000/admin |
 

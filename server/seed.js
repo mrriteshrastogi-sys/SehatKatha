@@ -22,21 +22,21 @@ export function seedDemo() {
   const d = S.db();
   if (d.users.length) return;
   const mk = (name, email) => { const { salt, hash } = S.hashPassword("demo1234"); return { id: S.id("u_"), email, name, salt, pass_hash: hash, created_at: S.now() }; };
-  const admin = mk("Ritesh", "ritesh@demo.local"), priya = mk("Priya", "priya@demo.local");
+  const admin = mk("Subham Singh", "subham@demo.local"), priya = mk("Priya", "priya@demo.local");
   const { root } = S.connectDrive({});
-  const fam = { id: S.id("f_"), name: "Demo family", admin_user_id: admin.id, drive_root: root, drive_connected: true, created_at: S.now() };
+  const fam = { id: S.id("f_"), name: "Subham's family", admin_user_id: admin.id, drive_root: root, drive_connected: true, created_at: S.now() };
   const msA = { id: S.id("ms_"), family_id: fam.id, user_id: admin.id, email: admin.email, role: "family_admin", status: "active", linked_member_profile_id: null };
   const msP = { id: S.id("ms_"), family_id: fam.id, user_id: priya.id, email: priya.email, role: "family_member", status: "active", linked_member_profile_id: null };
   const prof = (name, relation) => ({ id: S.id("m_"), family_id: fam.id, display_name: name, relation, folder: name, is_archived: false });
-  const R = prof("Ritesh", "Self"), P = prof("Priya", "Spouse"), A = prof("Aarav", "Child"), Su = prof("Suresh", "Father");
+  const R = prof("Subham Singh", "Self"), P = prof("Priya", "Spouse"), A = prof("Aarav", "Child"), Su = prof("Suresh", "Father");
   Object.assign(d, { users: [admin, priya], families: [fam], memberships: [msA, msP], profiles: [R, P, A, Su], access: [{ id: S.id("pa_"), membership_id: msP.id, member_profile_id: A.id }], activity: [], shares: [] });
   S.saveDb(d);
   msA.linked_member_profile_id = R.id;
 
-  const contacts = [{ name: "Ritesh", relation: "Son", phone: "+91 90000 00001" }, { name: "Priya", relation: "Daughter-in-law", phone: "+91 90000 00002" }];
+  const contacts = [{ name: "Subham Singh", relation: "Son", phone: "+91 90000 00001" }, { name: "Priya", relation: "Daughter-in-law", phone: "+91 90000 00002" }];
   S.createMemberFolder(fam, R, { dob_or_age: "38", gender: "Male", blood_group: "B+", allergies: "", long_term_conditions: "", current_medicines: [], emergency_contacts: [{ name: "Priya", relation: "Spouse", phone: "+91 90000 00002" }], family_doctor: { name: "Dr. Mehta (sample)", phone: "+91 90000 00010" } });
-  S.createMemberFolder(fam, P, { dob_or_age: "35", gender: "Female", blood_group: "O+", allergies: "", long_term_conditions: "", current_medicines: [], emergency_contacts: [{ name: "Ritesh", relation: "Spouse", phone: "+91 90000 00001" }] });
-  S.createMemberFolder(fam, A, { dob_or_age: `${year - 5}-03-12`, gender: "Male", blood_group: "B+", allergies: "", long_term_conditions: "", current_medicines: [], emergency_contacts: contacts.map((c) => ({ ...c, relation: c.name === "Ritesh" ? "Father" : "Mother" })), family_doctor: { name: "Dr. Kapoor (sample), Paediatrician", phone: "+91 90000 00011" } });
+  S.createMemberFolder(fam, P, { dob_or_age: "35", gender: "Female", blood_group: "O+", allergies: "", long_term_conditions: "", current_medicines: [], emergency_contacts: [{ name: "Subham Singh", relation: "Spouse", phone: "+91 90000 00001" }] });
+  S.createMemberFolder(fam, A, { dob_or_age: `${year - 5}-03-12`, gender: "Male", blood_group: "B+", allergies: "", long_term_conditions: "", current_medicines: [], emergency_contacts: contacts.map((c) => ({ ...c, relation: c.name === "Subham Singh" ? "Father" : "Mother" })), family_doctor: { name: "Dr. Kapoor (sample), Paediatrician", phone: "+91 90000 00011" } });
   S.createMemberFolder(fam, Su, { dob_or_age: "66", gender: "Male", blood_group: "A+", allergies: "Penicillin", long_term_conditions: "Diabetes", current_medicines: [{ name: "Metformin", dose: "1000 mg", frequency: "twice daily", since: `${year}-05-14` }, { name: "Amlodipine", dose: "5 mg", frequency: "once daily", since: `${year - 2}-08-01` }], emergency_contacts: contacts, family_doctor: { name: "Dr. Mehta (sample)", phone: "+91 90000 00010" } });
 
   // ---- Aarav: active fever episode, 4 logs, 2 food logs, a prescription, a planned visit with 2 points
@@ -60,9 +60,9 @@ export function seedDemo() {
     );
   });
 
-  // ---- Ritesh: resolved episode with an Azithromycin reaction
+  // ---- Subham Singh: resolved episode with an Azithromycin reaction
   S.mutateRecord(fam, R, (rec) => {
-    const ep = { id: "ep_ritesh_cough", title: `Cough and cold — Oct ${year}`, main_symptom: "cough", status: "Resolved", start_date: `${year}-10-06`, end_date: `${year}-10-12`, doctor_name: "Dr. Mehta", doctor_visit_date: `${year}-10-08`, outcome_note: "Recovered after antibiotic course", history: [] };
+    const ep = { id: "ep_subham_cough", title: `Cough and cold — Oct ${year}`, main_symptom: "cough", status: "Resolved", start_date: `${year}-10-06`, end_date: `${year}-10-12`, doctor_name: "Dr. Mehta", doctor_visit_date: `${year}-10-08`, outcome_note: "Recovered after antibiotic course", history: [] };
     rec.episodes.push(ep);
     rec.logs.push({ log_id: S.id("l_"), episode_id: ep.id, event_time: `${year}-10-06T20:00:00+05:30`, log_type: "symptom", symptom: "cough", reading_name: null, reading_value: null, reading_unit: null, medicine_name: null, dose: null, note: "Dry cough and sore throat since morning", original_text: "dry cough and sore throat since morning", chosen_text: "Dry cough and sore throat since morning", logged_by_user: admin.id, created_at: `${year}-10-06T20:00:00+05:30` });
     rec.medicineExperiences.push({ exp_id: S.id("x_"), medicine_name: "Azithromycin", effect: "Reaction", note: "Caused acidity", episode_id: ep.id, recorded_at: `${year}-10-09T10:00:00+05:30` });
@@ -90,7 +90,7 @@ export function seedDemo() {
   });
   S.writeFamilyIndex(fam);
   S.mutateDb((x) => { x.memberships.find((m) => m.id === msA.id).linked_member_profile_id = R.id; });
-  console.log(`Seeded fictional demo family (${today()}). Log in as ritesh@demo.local / demo1234 (Admin) or priya@demo.local / demo1234 (Family Member, Aarav only).`);
+  console.log(`Seeded fictional demo family (${today()}). Log in as subham@demo.local / demo1234 (Admin) or priya@demo.local / demo1234 (Family Member, Aarav only).`);
 }
 
 // Fictional platform owner for the admin console (only with demo seeding). Real deployments set
