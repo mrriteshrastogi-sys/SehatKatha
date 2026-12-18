@@ -4,6 +4,34 @@ Voice-first family health diary. Speak or type what happened, and SehatKatha tur
 
 **Your data, your Drive.** Health records are saved as files in a `SehatKatha/` folder in storage you choose. The app's own database keeps only accounts, roles, access, folder pointers and an activity log (action and time, no health details).
 
+## Features
+
+**Accounts and family** (details in [Accounts, family and invites](#accounts-family-and-invites))
+- Register with email or Google. A family is optional: use it just for yourself, or add family members any time.
+- Add a member with name, relationship (spouse, son, daughter, father, mother, sister…) and an optional email.
+- A registered email links that person to the family, so they see the same records. An unregistered email is flagged, with **Email invite** and **Copy invite link** buttons.
+- Someone who already has their own space gets an invitation to accept, and can switch between families.
+- Family Admin and Family Member roles, with per-person control of which profiles each can see.
+
+**Storage** (see [Where documents are saved](#where-documents-are-saved))
+- Records are plain files in a `SehatKatha` folder in the Family Admin's Google Drive or a local folder, synced both ways.
+- A family member can keep their new uploads in their own Google Drive. Old and new files all show in the app, each from its own Drive.
+
+**Logging and records**
+- Speak or type a note; AI turns it into structured entries you confirm before saving.
+- Per-member timeline, illness episodes, medicines (with history and experiences), long-term conditions with reading charts, and doctor visits with points to discuss and the doctor's advice.
+- Upload or photograph documents, with AI reading, prescription comparison and bulk "digitise my old file".
+- Ask questions answered only from your own records.
+
+**Sharing and emergencies**
+- Doctor Brief and Emergency Card as read-only links with QR codes, revocable at any time.
+- Insurance policies and a "ready for hospital" checklist; Aadhaar/PAN images are stored but never sent to AI.
+- Send documents as a Gmail draft (never sent for you).
+
+**For the person running it**
+- Installable app (PWA) for phone and computer; demo mode works with no AI key or Google setup.
+- Admin console, AI assistant access (MCP and REST) and a public-demo mode for Render.
+
 ## Run it on your computer
 
 1. Install **Node.js 22.9 or newer** (LTS from nodejs.org). Check it with `node -v`.
