@@ -290,20 +290,20 @@ export function mountAdmin(app, { sessions, saveSessions, cookie, err, port, hos
 
     // 4. Family Member restrictions (R-15.2.2, R-15.2.5)
     let mem = null;
-    for (const m of d.memberships.filter((x) => x.role === "family_member" && x.status === "active" && nonAdmins.some((u) => u.id === x.user_id))) {
+    const members = d.memberships.filter((x) => x.role === "family_member" && x.status === "active" && nonAdmins.some((u) => u.id === x.user_id));
+    for (const m of members.filter((x) => !x.access_all)) { // access_all members may see every profile in their family
       const granted = d.access.filter((a) => a.membership_id === m.id).map((a) => a.member_profile_id);
       const other = d.profiles.find((p) => p.family_id === m.family_id && !granted.includes(p.id));
       if (other) { mem = { m, other }; break; }
     }
     if (mem) {
       const r1 = await asUser(mem.m.user_id, "GET", `/api/members/${mem.other.id}`);
-      const r2 = await asUser(mem.m.user_id, "GET", "/api/access");
       add("member_restriction", "Family Members see only granted profiles", r1.status === 404 ? "pass" : "fail", `An ungranted profile returned ${r1.status}.`);
+    } else add("member_restriction", "Family Members see only granted profiles", "skip", "Every Family Member sees the whole family; none is limited to some profiles.");
+    if (members.length) {
+      const r2 = await asUser(members[0].user_id, "GET", "/api/access");
       add("member_admin_actions", "Family Members can't change access", r2.status === 403 ? "pass" : "fail", `Family & access returned ${r2.status} for a Family Member.`);
-    } else {
-      add("member_restriction", "Family Members see only granted profiles", "skip", "No Family Member with an ungranted profile yet.");
-      add("member_admin_actions", "Family Members can't change access", "skip", "No Family Member yet.");
-    }
+    } else add("member_admin_actions", "Family Members can't change access", "skip", "No Family Member yet.");
 
     // 5. revoked and unknown share links (R-15.2.3)
     const revoked = d.shares.filter((s) => s.status === "Revoked").slice(0, 10);

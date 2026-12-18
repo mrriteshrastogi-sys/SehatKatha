@@ -81,6 +81,8 @@ const pendingFor = (d, u) => d.memberships.filter((m) => m.status === "invited" 
   const f = d.families.find((x) => x.id === m.family_id);
   return { membership_id: m.id, family_name: f?.name || "A family", from: d.users.find((x) => x.id === f?.admin_user_id)?.name || "" };
 });
+// Ticking every current profile means "the whole family", so people added later are visible too.
+const coversFamily = (c, ids) => c.d.profiles.filter((p) => p.family_id === c.family.id && !p.is_archived).every((p) => ids.includes(p.id));
 function requireAdmin(c) { if (!c.isAdmin) throw err(403, "Only the Family Admin can do this."); }
 function requireDrive(c) { if (!c.family.drive_connected) throw err(409, "Connect your storage folder (Drive) first."); }
 function memberOf(c, id) {
@@ -996,12 +998,13 @@ app.post("/api/invite", async (req, res) => {
   const em = String(req.body?.email || "").trim().toLowerCase();
   if (!/^\S+@\S+\.\S+$/.test(em)) throw err(400, "Enter a valid email.");
   const ids = (req.body?.profile_ids || []).filter((x) => c.d.profiles.some((p) => p.id === x && p.family_id === c.family.id));
+  const all = coversFamily(c, ids);
   if (em === c.user.email) throw err(400, "That's your own email.");
   let mid;
   S.mutateDb((d) => {
     if (d.memberships.some((m) => m.email === em && m.family_id === c.family.id && m.status !== "removed")) throw err(409, "This person is already invited or in your family.");
     const u = d.users.find((x) => x.email === em);
-    const m = { id: S.id("ms_"), family_id: c.family.id, user_id: u?.id || null, email: em, role: "family_member", status: "invited", linked_member_profile_id: null };
+    const m = { id: S.id("ms_"), family_id: c.family.id, user_id: u?.id || null, email: em, role: "family_member", status: "invited", linked_member_profile_id: null, access_all: all };
     d.memberships.push(m); mid = m.id;
     for (const pid of ids) d.access.push({ id: S.id("pa_"), membership_id: m.id, member_profile_id: pid });
     if (u && !d.memberships.some((x) => x.user_id === u.id && x.status === "active")) { m.status = "active"; u.current_membership_id = m.id; }
@@ -1101,7 +1104,7 @@ app.put("/api/access/:mid", (req, res) => {
       for (const i of d.invites) if (i.membership_id === m.id) i.status = "revoked";
       return;
     }
-    m.access_all = false; // an explicit list replaces "everyone in the family"
+    m.access_all = coversFamily(c, ids); // every profile ticked = everyone, including members added later
     d.access = d.access.filter((a) => a.membership_id !== m.id);
     for (const pid of ids) d.access.push({ id: S.id("pa_"), membership_id: m.id, member_profile_id: pid });
   });

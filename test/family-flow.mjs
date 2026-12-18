@@ -122,6 +122,18 @@ await ritesh.put(`/api/access/${nm.membership_id}`, { remove: true });
 assert.equal((await ritesh.get(`/api/members/${aarav}/file?path=${encodeURIComponent(first)}`)).status, 404); ok("removing a person stops serving their personal Drive");
 assert.equal((await neha.get("/api/me")).body.family, null); ok("a removed person loses access to the family");
 
+// 10a. An invite with every profile ticked means the whole family, including people added later; a narrowed one doesn't
+const famProfiles = () => ritesh.get("/api/access").then((x) => x.body.profiles.filter((p) => !p.archived).map((p) => p.id));
+const sam = new Client(), kim = new Client();
+await sam.post("/api/register", { name: "Sam", email: email("sam"), password: "secret1" });
+await kim.post("/api/register", { name: "Kim", email: email("kim"), password: "secret1" });
+assert.equal((await ritesh.post("/api/invite", { email: email("sam"), send_email: false, profile_ids: await famProfiles() })).status, 200);
+assert.equal((await ritesh.post("/api/invite", { email: email("kim"), send_email: false, profile_ids: [selfId] })).status, 200);
+const later = (await ritesh.post("/api/members", { display_name: "Dadi", relation: "Grandmother" })).body.id;
+assert.equal((await sam.get(`/api/members/${later}`)).status, 200);
+assert.equal((await kim.get(`/api/members/${later}`)).status, 404);
+assert.equal((await sam.get("/api/access")).status, 403); ok("whole-family invites see members added later; narrowed ones don't; neither manages access");
+
 // 10. Two families on one server never share a member's files, even with the same member name
 const other = new Client();
 await other.post("/api/register", { name: "Other Parent", email: email("other"), password: "secret1" });

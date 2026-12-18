@@ -221,7 +221,7 @@ function login() {
   <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
   <p class="err" id="er"></p><button class="primary" style="width:100%">Log in</button>
   <p style="margin-top:12px">New here? <a href="#register">Create an account</a></p></form>
-  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — subham@demo.local / demo1234<br>Family Member (herself and Aarav) — priya@demo.local / demo1234<span id="ownerhint"><br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</span></div>`;
+  <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — subham@demo.local / demo1234<br>Family Member (sees everyone) — priya@demo.local / demo1234<span id="ownerhint"><br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</span></div>`;
   const inviteEmail = sessionStorage.getItem("inviteEmail"); if (inviteEmail) $("#em").value = inviteEmail;
   config().then((c) => { if (c.public_demo) { $("#ownerhint")?.remove(); $("#f")?.insertAdjacentHTML("beforebegin", DEMO_NOTE); } });
   config().then((c) => { if (c.google_configured && $("#gsign")) $("#gsign").innerHTML = `<a class="btn gbtn" href="/api/google/start?purpose=login">${GLOGO} Continue with Google</a>
@@ -1225,7 +1225,7 @@ async function family() {
     <p class="mute" style="margin:2px 0">${esc(u.email)}</p>
     ${u.role === "family_admin" ? `<p class="mute">Can see and manage everyone.</p>` : `${u.status === "invited" ? inviteBtns("mi", u.membership_id, "") : ""}<p class="mute">Can see:</p>${a.profiles.filter((p) => !p.archived).map((p) => `<label class="check"><input type="checkbox" data-acc="${u.membership_id}" value="${p.id}" ${u.profile_ids.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<div class="row"><button type="button" class="small" data-save="${u.membership_id}">Save access</button><button type="button" class="small danger" data-rm="${u.membership_id}">Remove</button></div>`}</div>`).join("")}
   <details class="card"><summary><b>+ Invite someone by email</b></summary><label for="ie">Their email</label><input id="ie" type="email"><p class="mute">Profiles they can see:</p>
-  ${a.profiles.filter((p) => !p.archived).map((p) => `<label class="check"><input type="checkbox" data-inv value="${p.id}"> ${esc(p.name)}</label>`).join("")}
+  ${a.profiles.filter((p) => !p.archived).map((p) => `<label class="check"><input type="checkbox" data-inv value="${p.id}" checked> ${esc(p.name)}</label>`).join("")}
   <div class="row"><button type="button" class="primary" id="inv" style="flex:1">✉ Email invite</button><button type="button" id="invl" style="flex:1">Copy invite link</button></div>
   <p class="mute">${a.email_sending ? "The invite is emailed with a link to sign up." : "Email sending isn't set up on this server, so use the link and send it yourself."} They sign up with this email and join your family. Access changes apply on their next action.</p></details>`;
   // live check of the email while typing: registered, or not yet
