@@ -31,7 +31,7 @@ Open http://localhost:3000. On first run, a **fictional** demo family is created
 | Login | Password | Role |
 |---|---|---|
 | subham@demo.local | demo1234 | Family Admin (sees everyone) |
-| priya@demo.local | demo1234 | Family Member (sees Aarav only) |
+| priya@demo.local | demo1234 | Family Member (sees herself and Aarav) |
 | owner@sehatkatha.example | demo1234 | Platform owner: opens the admin console at http://localhost:3000/admin |
 
 If port 3000 is busy, start with another port, e.g. `PORT=3001 npm start` (Windows PowerShell: `$env:PORT=3001; npm start`).

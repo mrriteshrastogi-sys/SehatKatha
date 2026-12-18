@@ -29,7 +29,10 @@ export function seedDemo() {
   const msP = { id: S.id("ms_"), family_id: fam.id, user_id: priya.id, email: priya.email, role: "family_member", status: "active", linked_member_profile_id: null };
   const prof = (name, relation) => ({ id: S.id("m_"), family_id: fam.id, display_name: name, relation, folder: name, is_archived: false });
   const R = prof("Subham Singh", "Self"), P = prof("Priya", "Spouse"), A = prof("Aarav", "Child"), Su = prof("Suresh", "Father");
-  Object.assign(d, { users: [admin, priya], families: [fam], memberships: [msA, msP], profiles: [R, P, A, Su], access: [{ id: S.id("pa_"), membership_id: msP.id, member_profile_id: A.id }], activity: [], shares: [] });
+  // Priya logs in herself, so her profile carries her email and her login is linked to it; she sees her own records and Aarav's.
+  P.email = priya.email; msP.linked_member_profile_id = P.id;
+  const acc = (pid) => ({ id: S.id("pa_"), membership_id: msP.id, member_profile_id: pid });
+  Object.assign(d, { users: [admin, priya], families: [fam], memberships: [msA, msP], profiles: [R, P, A, Su], access: [acc(P.id), acc(A.id)], activity: [], shares: [] });
   S.saveDb(d);
   msA.linked_member_profile_id = R.id;
 
@@ -90,7 +93,7 @@ export function seedDemo() {
   });
   S.writeFamilyIndex(fam);
   S.mutateDb((x) => { x.memberships.find((m) => m.id === msA.id).linked_member_profile_id = R.id; });
-  console.log(`Seeded fictional demo family (${today()}). Log in as subham@demo.local / demo1234 (Admin) or priya@demo.local / demo1234 (Family Member, Aarav only).`);
+  console.log(`Seeded fictional demo family (${today()}). Log in as subham@demo.local / demo1234 (Admin) or priya@demo.local / demo1234 (Family Member, herself and Aarav).`);
 }
 
 // Fictional platform owner for the admin console (only with demo seeding). Real deployments set
