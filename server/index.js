@@ -99,14 +99,16 @@ app.post("/api/register", (req, res) => {
 app.post("/api/login", (req, res) => {
   const em = String(req.body?.email || "").trim().toLowerCase();
   const u = S.db().users.find((x) => x.email === em);
-  if (u && !u.pass_hash) throw err(401, "This account uses Google sign-in. Tap “Continue with Google”.");
-  if (!u || !S.checkPassword(String(req.body?.password || ""), u)) throw err(401, "Email or password is wrong.");
-  if (u.deactivated) throw err(403, "This account has been deactivated. Contact SehatKatha support.");
-  if (u.pending) throw err(403, "Your account is waiting for approval by the SehatKatha team. You'll get access once it's approved.");
+  // Failed attempts are logged so password guessing shows in the admin console; never the password itself.
+  const fail = (status, reason, msg) => { plog("auth", "LOGIN_FAILED", { user: em.slice(0, 254), reason }); return err(status, msg); };
+  if (u && !u.pass_hash) throw fail(401, "google_account", "This account uses Google sign-in. Tap “Continue with Google”.");
+  if (!u || !S.checkPassword(String(req.body?.password || ""), u)) throw fail(401, "bad_credentials", "Email or password is wrong.");
+  if (u.deactivated) throw fail(403, "deactivated", "This account has been deactivated. Contact SehatKatha support.");
+  if (u.pending) throw fail(403, "pending", "Your account is waiting for approval by the SehatKatha team. You'll get access once it's approved.");
   const admin = isPlatformAdmin(u);
-  if (!platformSettings().login_password && !admin) throw err(403, "Email sign-in is turned off. Use “Continue with Google”.");
+  if (!platformSettings().login_password && !admin) throw fail(403, "password_signin_off", "Email sign-in is turned off. Use “Continue with Google”.");
   S.mutateDb((d) => { const x = d.users.find((y) => y.id === u.id); if (x) x.last_login_at = S.now(); });
-  if (admin) plog("auth", "ADMIN_LOGIN", { user: u.email });
+  plog("auth", admin ? "ADMIN_LOGIN" : "LOGIN", { user: u.email });
   startSession(res, u.id);
   res.json({ ok: true, platform_admin: admin });
 });
@@ -960,8 +962,9 @@ app.get("/api/google/callback", async (req, res) => {
         else if (isNew && platformSettings().signup_mode === "approval") u.pending = true;
         return { ...u };
       });
-      if (user.deactivated) return back(res, "login", "This account has been deactivated. Contact SehatKatha support.");
-      if (user.pending) return back(res, "login", "Thanks for signing up. Your account is waiting for approval by the SehatKatha team.");
+      if (user.deactivated) { plog("auth", "LOGIN_FAILED", { user: email, reason: "deactivated", method: "google" }); return back(res, "login", "This account has been deactivated. Contact SehatKatha support."); }
+      if (user.pending) { plog("auth", "LOGIN_FAILED", { user: email, reason: "pending", method: "google" }); return back(res, "login", "Thanks for signing up. Your account is waiting for approval by the SehatKatha team."); }
+      plog("auth", isPlatformAdmin(user) ? "ADMIN_LOGIN" : "LOGIN", { user: email, method: "google" });
       startSession(res, user.id);
       return back(res, "home");
     }
