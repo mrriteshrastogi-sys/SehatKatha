@@ -211,6 +211,8 @@ export function mountAdmin(app, { sessions, saveSessions, cookie, err, port, hos
     shares: (d) => d.shares.map((s) => ({ share_id: s.share_id, kind: s.kind, status: s.status, family_id: s.family_id, member_profile_id: s.member_profile_id, token: mask(s.token) })),
     activity: (d) => d.activity.slice(-500).reverse().map((a) => ({ id: a.id, created_at: a.created_at, family_id: a.family_id, user_id: a.user_id, member_profile_id: a.member_profile_id, action: a.action })),
     api_tokens: (d) => tokensOf(d).map((t) => ({ id: t.id, user_id: t.user_id, name: t.name, token: t.prefix + "••••", created_at: t.created_at, expires_at: t.expires_at, revoked: !!t.revoked_at })),
+    invites: (d) => (d.invites || []).map((i) => ({ id: i.id, family_id: i.family_id, membership_id: i.membership_id, email: i.email, invited_by: i.invited_by, status: i.status, token: mask(i.token), created_at: i.created_at, expires_at: i.expires_at })),
+    drive_stores: (d) => (d.drive_stores || []).map((s) => ({ id: s.id, user_id: s.user_id, root_name: s.root_name, drive_mode: s.drive_mode, drive_connected: !!s.drive_connected, google_drive: s.google_drive ? "connected (token hidden)" : "—", created_at: s.created_at })),
   };
   app.get("/api/admin/data", (req, res) => { const { d } = adminCtx(req); res.json(Object.keys(TABLES).map((k) => ({ name: k, count: TABLES[k](d).length }))); });
   app.get("/api/admin/data/:table", (req, res) => {
