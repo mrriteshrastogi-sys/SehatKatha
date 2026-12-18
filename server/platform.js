@@ -9,7 +9,7 @@ export const DEFAULTS = {
   signup_mode: "open", // "open" | "approval"
   login_password: true,
   login_google: true,
-  share_expiry_days: 0, // 0 = links last until revoked
+  share_expiry_days: 30, // doctor briefs and emergency cards stop opening after 30 days; 0 = until revoked
   api_enabled: false,
   mcp_enabled: false,
   support_email: "",
