@@ -274,6 +274,20 @@ export function mountAdmin(app, { sessions, saveSessions, cookie, err, port, hos
       add("family_isolation", "Families can't see each other's records", ok ? "pass" : "fail", `Another family's profile ID returned ${r1.status} / ${r2.status} / ${r3.status} (read, file, write).`);
     } else add("family_isolation", "Families can't see each other's records", "warn", "Needs two families with storage connected. Create a second test family to run this check.");
 
+    // 3b. families sharing one storage folder (made before per-family folders); a member folder used by two families is a live leak
+    const byRoot = {};
+    for (const f of fams) if (f.drive_root) (byRoot[f.drive_root] ||= []).push(f);
+    const sharedRoots = Object.values(byRoot).filter((g) => g.length > 1);
+    const clashes = sharedRoots.flatMap((g) => {
+      const ids = new Set(g.map((f) => f.id)), seen = {};
+      for (const p of d.profiles.filter((x) => ids.has(x.family_id))) (seen[p.folder] ||= new Set()).add(p.family_id);
+      return Object.entries(seen).filter(([, s]) => s.size > 1).map(([folder]) => folder);
+    });
+    add("separate_storage", "Each family has its own storage folder", clashes.length ? "fail" : sharedRoots.length ? "warn" : "pass",
+      clashes.length ? `Member folder${clashes.length === 1 ? "" : "s"} used by more than one family: ${clashes.join(", ")}. Those records are mixed; move one family to its own folder.`
+        : sharedRoots.length ? `${sharedRoots.reduce((n, g) => n + g.length, 0)} families share an older storage folder: ${sharedRoots.map((g) => g.map((f) => f.name).join(" + ")).join("; ")}. Protected against new name clashes, but their files sit together.`
+        : `${fams.length} famil${fams.length === 1 ? "y has" : "ies each have"} a separate folder.`);
+
     // 4. Family Member restrictions (R-15.2.2, R-15.2.5)
     let mem = null;
     for (const m of d.memberships.filter((x) => x.role === "family_member" && x.status === "active" && nonAdmins.some((u) => u.id === x.user_id))) {
