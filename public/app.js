@@ -150,7 +150,7 @@ function lineChart(svg, pts, { unit = "", target = "" } = {}) {
 }
 
 // ====================================================================== router
-const routes = { login, register, setup, home, log, member, episode, upload, ask, doctor, emergency, visit, visitnew, condition, insurance, family, profile, settings };
+const routes = { login, register, invite, setup, home, log, member, episode, upload, ask, doctor, emergency, visit, visitnew, condition, insurance, family, profile, settings };
 async function router() {
   const [hpath, hquery = ""] = location.hash.slice(1).split("?");
   const hq = new URLSearchParams(hquery), msg = hq.get("msg");
@@ -160,11 +160,11 @@ async function router() {
   window.scrollTo(0, 0);
   if (!["doctor", "emergency", "visit"].includes(name)) Speaker.stop();
   try {
-    if (!ME && !["login", "register"].includes(name)) {
+    if (!ME && !["login", "register", "invite"].includes(name)) {
       try { ME = await api("/api/me"); } catch { return; }
     }
     if (ME && ME.platform_admin && !ME.family && !["login", "register", "settings"].includes(name)) { location.href = "/admin"; return; }
-    if (ME && (!ME.family || !ME.family.drive_connected) && !["login", "register", "setup", "settings"].includes(name)) return go("setup");
+    if (ME && (!ME.family || !ME.family.drive_connected) && !["login", "register", "invite", "setup", "settings"].includes(name)) return go("setup");
     $("#top").hidden = !ME || !ME.family;
     shell(name);
     app.innerHTML = `<p class="mute">Loading…</p>`;
@@ -188,7 +188,7 @@ const NAVICON = {
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAVICON[k]}</svg>`;
 const NAV_OF = { home: "home", member: "home", episode: "home", condition: "home", emergency: "home", doctor: "home", visit: "home", visitnew: "home", insurance: "home", log: "log", ask: "ask", upload: "upload", family: "family", profile: "family", settings: "settings" };
 function shell(name) {
-  const on = !!(ME && ME.family && ME.family.drive_connected && !["login", "register", "setup"].includes(name));
+  const on = !!(ME && ME.family && ME.family.drive_connected && !["login", "register", "invite", "setup"].includes(name));
   document.body.classList.toggle("authed", on);
   $("#side").hidden = $("#tabs").hidden = !on;
   if (!on) return;
@@ -222,6 +222,7 @@ function login() {
   <p class="err" id="er"></p><button class="primary" style="width:100%">Log in</button>
   <p style="margin-top:12px">New here? <a href="#register">Create an account</a></p></form>
   <div class="card mute"><b>Demo accounts</b> (fictional data): <br>Family Admin — subham@demo.local / demo1234<br>Family Member (Aarav only) — priya@demo.local / demo1234<span id="ownerhint"><br>Platform owner (admin console) — owner@sehatkatha.example / demo1234</span></div>`;
+  const inviteEmail = sessionStorage.getItem("inviteEmail"); if (inviteEmail) $("#em").value = inviteEmail;
   config().then((c) => { if (c.public_demo) { $("#ownerhint")?.remove(); $("#f")?.insertAdjacentHTML("beforebegin", DEMO_NOTE); } });
   config().then((c) => { if (c.google_configured && $("#gsign")) $("#gsign").innerHTML = `<a class="btn gbtn" href="/api/google/start?purpose=login">${GLOGO} Continue with Google</a>
     <p class="mute" style="margin:8px 0 0">Google shares only your name and email to sign you in. Drive and Gmail are asked for separately, later, and only if you choose.</p><div class="or">or use email</div>`; });
@@ -240,11 +241,14 @@ function register() {
   <label for="pw">Password (6+ characters)</label><input id="pw" type="password" minlength="6" required autocomplete="new-password">
   <p class="err" id="er"></p><button class="primary" style="width:100%">Sign up</button>
   <p class="mute" style="margin-top:10px">Have a Google account? You can also <a href="#login">continue with Google</a> on the log-in page.</p><p style="margin-top:12px"><a href="#login">I already have an account</a></p></form>`;
+  const inviteEmail = sessionStorage.getItem("inviteEmail");
+  if (inviteEmail) { $("#em").value = inviteEmail; $("#em").readOnly = true; $("#em").insertAdjacentHTML("afterend", `<p class="mute">You were invited with this email address, so it can't be changed.</p>`); }
   $("#f").onsubmit = async (e) => {
     e.preventDefault();
     try {
       const r = await api("/api/register", { body: { name: $("#nm").value, email: $("#em").value, password: $("#pw").value } });
       if (r.pending) { app.innerHTML = `<div class="hero"><h1>Thanks — you're on the list</h1><p>New accounts need a quick approval from the SehatKatha team. You'll be able to log in once it's approved.</p></div><p><a class="btn" href="#login">Back to log in</a></p>`; return; }
+      sessionStorage.removeItem("inviteEmail");
       await refreshMe(); go(ME.family ? "home" : "setup");
     }
     catch (er) { $("#er").textContent = er.message; }
@@ -253,14 +257,48 @@ function register() {
 const DEMO_NOTE = `<div class="banner" role="note">Public demo with fictional data. Please don't enter real health information. Anything you add may be seen by other visitors and is wiped when the demo restarts.</div>`;
 const PRIVACY = `<p><b>Your data, your Drive.</b> Your family's health notes, reports, prescriptions and summaries are saved as files in a <b>SehatKatha</b> folder in your own storage (point it at your Google Drive folder to keep it in your Drive). The app's own database keeps only accounts, roles, who can see which profile, folder locations and an activity log with no health details.</p>
 <p>When you use AI features, the relevant text or image is sent to an AI service to process and is not stored by SehatKatha. Aadhaar and PAN images are never sent to AI.</p>`;
+// Invitations from a family admin who added this person's email. Shown on Home, Setup and Settings.
+function invitationsHtml() {
+  const inv = ME?.invitations || [];
+  return inv.map((i) => `<div class="banner teal"><p><b>${esc(i.from || "Someone")}</b> invited you to join <b>${esc(i.family_name)}</b> on SehatKatha. You'll see the family's health records and can add to them.</p>
+    <div class="row"><button type="button" class="primary small" data-ia="accept" data-im="${i.membership_id}">Join ${esc(i.family_name)}</button><button type="button" class="small ghost" data-ia="decline" data-im="${i.membership_id}">Not now</button></div></div>`).join("");
+}
+function bindInvitations() {
+  $$("[data-ia]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/api/invitations/${b.dataset.im}/${b.dataset.ia}`, { body: {} }); invalidate(); await refreshMe(); toast(b.dataset.ia === "accept" ? "You joined the family ✓" : "Invitation declined"); go("home"); }
+    catch (e) { toast(e.message); }
+  }));
+}
+// The page behind an invite link (email or WhatsApp).
+async function invite(token) {
+  $("#top").hidden = true;
+  let inv;
+  try { inv = await api(`/api/invite/${encodeURIComponent(token)}`); }
+  catch (e) { app.innerHTML = `<div class="card"><h2>This invite can't be used</h2><p class="err">${esc(e.message)}</p><a class="btn" href="#login">Go to log in</a></div>`; return; }
+  try { await refreshMe(); } catch { ME = null; }
+  if (ME && ME.user.email === inv.email) return go("home");
+  sessionStorage.setItem("inviteEmail", inv.email);
+  app.innerHTML = `<div class="hero"><h1>You're invited</h1><p><b>${esc(inv.from || "Someone")}</b> invited you to join <b>${esc(inv.family_name)}</b> on SehatKatha, a private family health diary.</p></div>
+  <div class="card"><p>Invitation for <b>${esc(inv.email)}</b></p>
+  ${inv.joined ? `<p>You've already joined. Log in to continue.</p><a class="btn primary" href="#login" style="width:100%">Log in</a>`
+    : inv.registered ? `<p>You already have a SehatKatha account with this email. Log in to join the family.</p><a class="btn primary" href="#login" style="width:100%">Log in to join</a>`
+    : `<p>Create your account with this email to join the family and see its health records.</p><a class="btn primary" href="#register" style="width:100%">Create my account</a>`}</div>`;
+}
 async function setup() {
   await refreshMe();
   $("#top").hidden = true;
   if (!ME.family) {
-    app.innerHTML = `<div class="hero"><h1>Welcome, ${esc(ME.user.name)}</h1><p>Start a family workspace. You'll be its Family Admin.</p></div>
-    <form class="card" id="f"><label for="fn">Family name</label><input id="fn" placeholder="e.g. Sharma family" required><p class="err" id="er"></p><button class="primary" style="width:100%">Create family</button></form>
-    <div class="card mute">Invited by someone? Ask them to invite this exact email: <b>${esc(ME.user.email)}</b>. <button class="small" id="lo">Log out</button></div>`;
-    $("#f").onsubmit = async (e) => { e.preventDefault(); try { await api("/api/family", { body: { name: $("#fn").value } }); setup(); } catch (er) { $("#er").textContent = er.message; } };
+    app.innerHTML = `<div class="hero"><h1>Welcome, ${esc(ME.user.name)}</h1><p>How would you like to use SehatKatha?</p></div>
+    ${invitationsHtml()}
+    <div class="card"><button type="button" class="choice" id="solo"><b>Just for me</b><small>Keep only your own health records. You can add family members whenever you like.</small></button>
+    <button type="button" class="choice" id="fam"><b>Me and my family</b><small>Add your spouse, children or parents. Invite them by email so everyone sees the same family records.</small></button>
+    <div id="fnbox" hidden><label for="fn">Family name (optional)</label><input id="fn" placeholder="e.g. Sharma family"><button type="button" class="primary" id="fgo" style="width:100%;margin-top:10px">Continue</button></div><p class="err" id="er"></p></div>
+    <div class="card mute">Signed in as <b>${esc(ME.user.email)}</b>. <button type="button" class="small" id="lo">Log out</button></div>`;
+    bindInvitations();
+    const create = async (mode) => { try { await api("/api/family", { body: { mode, name: mode === "family" ? $("#fn").value : "" } }); setup(); } catch (er) { $("#er").textContent = er.message; } };
+    $("#solo").onclick = () => create("solo");
+    $("#fam").onclick = () => { $("#fnbox").hidden = false; $("#fn").focus(); };
+    $("#fgo").onclick = () => create("family");
     $("#lo").onclick = logout;
     return;
   }
@@ -294,13 +332,15 @@ async function home() {
     <button class="bigmic" id="logbtn">🎤 Log</button>
     <form class="askbar" id="askf"><input id="askq" placeholder="Ask: When was Aarav last sick?" aria-label="Ask a question"><button>Ask</button></form></section>
   ${h.banners.map((b) => `<a class="banner ${b.kind === "alert" ? "red" : b.kind === "visit" ? "teal" : ""}" style="display:block;text-decoration:none" href="${b.kind === "visit" ? `#visit/${b.member_id}/${b.visit_id}` : b.kind === "alert" ? `#episode/${b.member_id}/${b.episode_id}` : `#insurance/${b.member_id}`}">${esc(b.text)}</a>`).join("")}
-  <h2>Family</h2>
+  ${invitationsHtml()}
+  <h2>${h.cards.length > 1 ? "Family" : "Your records"}</h2>
   <div class="members">${h.cards.map((c) => `<div class="mcard">
     <div class="row"><div class="avatar" aria-hidden="true">${esc(c.name[0])}</div><div class="grow"><a class="name" href="#member/${c.id}">${esc(c.name)}</a><div class="mute">${esc(c.relation)} · last log ${esc(ago(c.last_log))}</div></div></div>
     <div class="row">${c.active.length ? c.active.map((e) => `<a href="#episode/${c.id}/${e.id}" style="text-decoration:none">${chip(e.status)} <span class="mute">${esc(e.title)}</span></a>`).join("<br>") : `<span class="chip green">No active illness</span>`}</div>
     <div class="acts"><a class="btn small" href="#log/${c.id}">🎤 Log</a><a class="btn small emg" href="#emergency/${c.id}">Emergency</a></div></div>`).join("")}
   ${ME.role === "family_admin" ? `<a class="mcard" href="#family" style="text-decoration:none;align-items:center;justify-content:center;min-height:120px;color:var(--teal-d);font-weight:700">+ Add family member</a>` : ""}</div>
   ${h.cards.length ? "" : `<div class="card mute">No family profiles yet.${ME.role === "family_admin" ? " Add your first member." : " Ask your Family Admin to share a profile with you."}</div>`}`;
+  bindInvitations();
   $("#logbtn").onclick = () => go("log");
   $("#askf").onsubmit = (e) => { e.preventDefault(); sessionStorage.setItem("askq", $("#askq").value); go("ask"); };
 }
@@ -532,7 +572,7 @@ function tabDocuments(id, d) {
     ${doc.summary ? `<p>${esc(doc.summary)}</p>${doc.ai_generated ? AI_LABEL : ""}` : ""}
     ${doc.medicines?.length ? `<p class="mute">Medicines: ${esc(doc.medicines.map((m) => [m.name, m.dose, m.frequency, m.duration].filter(Boolean).join(" ")).join("; "))}</p>` : ""}
     ${doc.tests?.length ? `<p class="mute">Tests: ${esc(doc.tests.map((t) => `${t.name} ${t.value ?? ""} ${t.unit ?? ""}${t.flag ? " (" + t.flag + ")" : ""}`).join("; "))}</p>` : ""}
-    <div class="row">${(doc.files || []).map((f, j) => `<a class="btn small" target="_blank" rel="noopener" href="${fileUrl(id, f)}">Open original${doc.files.length > 1 ? " p" + (j + 1) : ""}</a>`).join("")}${d.is_admin ? `<button type="button" class="small ghost" data-deld="${i}">Delete</button>` : ""}</div></div>`).join("")
+    <div class="row">${(doc.files || []).map((f, j) => `<a class="btn small" target="_blank" rel="noopener" href="${fileUrl(id, f)}">Open original${doc.files.length > 1 ? " p" + (j + 1) : ""}</a>`).join("")}${(() => { const at = (doc.files || []).find((f) => f.startsWith("@")); return at ? `<span class="mute">Saved in ${esc(d.stores?.[at.slice(1).split("/")[0]] || "a family member")}'s own Google Drive</span>` : ""; })()}${d.is_admin ? `<button type="button" class="small ghost" data-deld="${i}">Delete</button>` : ""}</div></div>`).join("")
     : `<div class="card mute">No documents yet — photograph a prescription or report.</div>`);
   $$("[data-deld]").forEach((b) => (b.onclick = async () => { const doc = docs[+b.dataset.deld]; if (!confirm("Delete this document's record? The file stays in the folder.")) return; await api(`/api/members/${id}/rows/documents/${doc.doc_id}`, { method: "DELETE" }).catch((e) => toast(e.message)); invalidate(id); router(); }));
 }
@@ -1153,34 +1193,73 @@ async function insurance(id) {
 }
 
 // ====================================================================== Family & Access (S10), profile edit
+const RELATIONS = ["Self", "Spouse", "Son", "Daughter", "Child", "Father", "Mother", "Brother", "Sister", "Grandfather", "Grandmother", "Other"];
+async function copyLink(link) {
+  try { await navigator.clipboard.writeText(link); toast("Invite link copied. Send it on WhatsApp or anywhere.", 5000); }
+  catch { prompt("Copy this invite link and send it:", link); }
+}
+// Email an invite and/or copy its link. `url` is the route that creates it for a member profile or a pending person.
+async function sendInviteTo(url, email) {
+  const r = await api(url, { body: { send_email: email } });
+  if (email && r.emailed) toast(`Invite emailed to ${r.email}.`, 5000);
+  else { if (email) toast((r.email_error || "The email couldn't be sent.") + " The link is copied instead.", 6000); await copyLink(r.link); }
+}
+const EMAIL_CHIP = { joined: `<span class="chip green">Joined ✓</span>`, pending_accept: `<span class="chip amber">Invited — waiting for them to accept</span>`, not_registered: `<span class="chip amber">Not registered yet</span>`, none: "" };
 async function family() {
   if (ME.role !== "family_admin") { app.innerHTML = `<div class="card"><p class="err">Only the Family Admin can manage family and access.</p></div>`; return; }
   const a = await api("/api/access");
-  const RELS = ["Self", "Spouse", "Child", "Father", "Mother", "Other"];
+  const inviteBtns = (attr, id, label) => `<div class="row"><button type="button" class="small primary" data-${attr}-email="${id}">✉ Email invite</button><button type="button" class="small" data-${attr}-link="${id}">Copy invite link</button></div>${label}`;
   app.innerHTML = `<h1>Family &amp; Access</h1>
-  <h2>Family members</h2>${a.profiles.map((p) => `<div class="card row"><div class="grow"><b>${esc(p.name)}</b> <span class="mute">${esc(p.relation)}</span> ${p.archived ? `<span class="chip grey">Archived</span>` : ""}</div>${p.archived ? "" : `<a class="btn small" href="#profile/${p.id}">Edit</a><button type="button" class="small ghost" data-arch="${p.id}">Archive</button>`}</div>`).join("")}
-  <details class="card" ${a.profiles.length ? "" : "open"}><summary><b>+ Add a family member</b></summary><form id="addm">
-  <div class="grid2"><div><label for="an">Name</label><input id="an" required></div><div><label for="ar">Relation</label><select id="ar">${RELS.map((r) => `<option>${r}</option>`).join("")}</select></div>
-  <div><label for="aa">Date of birth or age</label><input id="aa" placeholder="YYYY-MM-DD or age"></div><div><label for="ag">Gender</label><select id="ag"><option value="">—</option><option>Female</option><option>Male</option><option>Other</option></select></div>
+  <p class="mute">Adding family is optional: SehatKatha works just for you. Add a person's email to give them their own login to the same records.</p>
+  <h2>Family members</h2>${a.profiles.map((p) => `<div class="card"><div class="row"><div class="grow"><b>${esc(p.name)}</b> <span class="mute">${esc(p.relation)}</span> ${p.archived ? `<span class="chip grey">Archived</span>` : ""}</div>${p.archived ? "" : `<a class="btn small" href="#profile/${p.id}">Edit</a><button type="button" class="small ghost" data-arch="${p.id}">Archive</button>`}</div>
+    ${p.email ? `<p class="mute" style="margin:4px 0">${esc(p.email)} ${EMAIL_CHIP[p.email_state] || ""}</p>` : p.relation === "Self" ? "" : `<p class="mute" style="margin:4px 0">No email: you keep their records for them.</p>`}
+    ${!p.archived && (p.email_state === "not_registered" || p.email_state === "pending_accept") ? inviteBtns("pi", p.id, p.email_state === "not_registered" ? `<p class="mute">${esc(p.email)} isn't registered on SehatKatha yet. Send them an invite; when they sign up with this email they join automatically.</p>` : `<p class="mute">They already have an account, so they'll see an invitation to accept the next time they open SehatKatha.</p>`) : ""}</div>`).join("")}
+  <details class="card" ${a.profiles.length > 1 ? "" : "open"}><summary><b>+ Add a family member</b></summary><form id="addm">
+  <div class="grid2"><div><label for="an">Name</label><input id="an" required></div><div><label for="ar">Relationship to you</label><select id="ar">${RELATIONS.filter((r) => r !== "Self").map((r) => `<option>${r}</option>`).join("")}</select></div></div>
+  <label for="aem">Email (optional)</label><input id="aem" type="email" autocomplete="off" placeholder="Their email, if they'll log in themselves"><p class="mute" id="aes">Leave it empty for a young child or a parent who won't use the app: you log everything for them. You can add an email later.</p>
+  <div class="grid2"><div><label for="aa">Date of birth or age</label><input id="aa" placeholder="YYYY-MM-DD or age"></div><div><label for="ag">Gender</label><select id="ag"><option value="">—</option><option>Female</option><option>Male</option><option>Other</option></select></div>
   <div><label for="ab">Blood group (optional)</label><input id="ab" placeholder="e.g. B+"></div></div>
   <label for="al">Known allergies (optional)</label><input id="al" placeholder="comma separated"><label for="ac">Long-term conditions (optional)</label><input id="ac" placeholder="e.g. Diabetes">
   <p class="err" id="ae"></p><button class="primary" style="width:100%;margin-top:10px">Add member &amp; create their folder</button></form></details>
-  <h2>People who can use the app</h2>${a.users.map((u) => `<div class="card"><div class="row"><b class="grow">${esc(u.name || u.email)}</b><span class="chip ${u.role === "family_admin" ? "" : "grey"}">${u.role === "family_admin" ? "Family Admin" : "Family Member"}</span>${u.status === "invited" ? `<span class="chip amber">Invited</span>` : ""}${u.status === "removed" ? `<span class="chip grey">Removed</span>` : ""}</div><div class="mute">${esc(u.email)}</div>
-    ${u.role === "family_admin" ? `<p class="mute">Can see and manage everyone.</p>` : u.status === "removed" ? "" : `<p class="mute">Can see:</p>${a.profiles.filter((p) => !p.archived).map((p) => `<label class="check"><input type="checkbox" data-acc="${u.membership_id}" value="${p.id}" ${u.profile_ids.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<div class="row"><button type="button" class="small primary" data-save="${u.membership_id}">Save access</button><button type="button" class="small ghost" data-rm="${u.membership_id}">Remove</button></div>`}</div>`).join("")}
-  <details class="card"><summary><b>+ Invite someone as Family Member</b></summary><label for="ie">Their email</label><input id="ie" type="email"><p class="mute">Profiles they can see:</p>
-  ${a.profiles.filter((p) => !p.archived).map((p) => `<label class="check"><input type="checkbox" data-inv value="${p.id}"> ${esc(p.name)}</label>`).join("")}
-  <button type="button" class="primary" id="inv" style="width:100%">Invite</button><p class="mute">They sign up in SehatKatha with this email to join. Changes to access apply on their next action — no re-login needed.</p></details>`;
+  <h2>People who can log in</h2>${a.users.filter((u) => u.status !== "removed").map((u) => `<div class="card"><div class="row"><b class="grow">${esc(u.name || u.email)}</b><span class="chip ${u.role === "family_admin" ? "" : "grey"}">${u.role === "family_admin" ? "Family Admin" : "Family Member"}</span>${u.status === "invited" ? `<span class="chip amber">Invited</span>` : ""}</div>
+    <p class="mute" style="margin:2px 0">${esc(u.email)}</p>
+    ${u.role === "family_admin" ? `<p class="mute">Can see and manage everyone.</p>` : `${u.status === "invited" ? inviteBtns("mi", u.membership_id, "") : ""}<p class="mute">Can see:</p>${a.profiles.filter((p) => !p.archived).map((p) => `<label class="check"><input type="checkbox" data-acc="${u.membership_id}" value="${p.id}" ${u.profile_ids.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}<div class="row"><button type="button" class="small" data-save="${u.membership_id}">Save access</button><button type="button" class="small danger" data-rm="${u.membership_id}">Remove</button></div>`}</div>`).join("")}
+  <details class="card"><summary><b>+ Invite someone by email</b></summary><label for="ie">Their email</label><input id="ie" type="email"><p class="mute">Profiles they can see:</p>
+  ${a.profiles.filter((p) => !p.archived).map((p) => `<label class="check"><input type="checkbox" data-inv value="${p.id}" checked> ${esc(p.name)}</label>`).join("")}
+  <div class="row"><button type="button" class="primary" id="inv" style="flex:1">✉ Email invite</button><button type="button" id="invl" style="flex:1">Copy invite link</button></div>
+  <p class="mute">${a.email_sending ? "The invite is emailed with a link to sign up." : "Email sending isn't set up on this server, so use the link and send it yourself."} They sign up with this email and join your family. Access changes apply on their next action.</p></details>`;
+  // live check of the email while typing: registered, or not yet
+  let tm;
+  $("#aem").oninput = () => {
+    clearTimeout(tm);
+    const em = $("#aem").value.trim();
+    if (!em) { $("#aes").textContent = "Leave it empty for a young child or a parent who won't use the app: you log everything for them. You can add an email later."; return; }
+    tm = setTimeout(async () => {
+      const r = await api(`/api/email-status?email=${encodeURIComponent(em)}`).catch(() => null);
+      if (!r || !r.valid) { $("#aes").textContent = "Keep typing a full email address…"; return; }
+      $("#aes").innerHTML = r.own ? `<span class="err">That's your own email.</span>` : r.in_family ? "Already in your family." : r.registered ? "✓ Registered on SehatKatha. They'll be linked to your family and see the same records." : "Not registered on SehatKatha yet. After you add them, send an invite by email or copy the link.";
+    }, 350);
+  };
   $("#addm").onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api("/api/members", { body: { display_name: $("#an").value, relation: $("#ar").value, dob_or_age: $("#aa").value, gender: $("#ag").value, blood_group: $("#ab").value, allergies: $("#al").value, long_term_conditions: $("#ac").value, current_medicines: [], emergency_contacts: [] } });
-      await refreshMe(); toast("Member added · folder created"); router();
+      const r = await api("/api/members", { body: { display_name: $("#an").value, relation: $("#ar").value, email: $("#aem").value, dob_or_age: $("#aa").value, gender: $("#ag").value, blood_group: $("#ab").value, allergies: $("#al").value, long_term_conditions: $("#ac").value, current_medicines: [], emergency_contacts: [] } });
+      await refreshMe();
+      toast({ joined: "Added · they're linked to your family ✓", pending_accept: "Added · they'll be asked to accept your invitation", not_registered: "Added · not registered yet: send them an invite below" }[r.email_state] || "Member added · folder created", 5000);
+      router();
     } catch (er) { $("#ae").textContent = er.message; }
   };
+  const run = (fn) => async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await fn(b); router(); } catch (er) { toast(er.message); b.disabled = false; } };
+  $$("[data-pi-email]").forEach((b) => (b.onclick = run((x) => sendInviteTo(`/api/members/${x.dataset.piEmail}/invite`, true))));
+  $$("[data-pi-link]").forEach((b) => (b.onclick = run((x) => sendInviteTo(`/api/members/${x.dataset.piLink}/invite`, false))));
+  $$("[data-mi-email]").forEach((b) => (b.onclick = run((x) => sendInviteTo(`/api/access/${x.dataset.miEmail}/invite`, true))));
+  $$("[data-mi-link]").forEach((b) => (b.onclick = run((x) => sendInviteTo(`/api/access/${x.dataset.miLink}/invite`, false))));
   $$("[data-arch]").forEach((b) => (b.onclick = async () => { if (!confirm("Archive this member? Their folder stays in your Drive.")) return; try { await api(`/api/members/${b.dataset.arch}/archive`, { body: {} }); await refreshMe(); router(); } catch (e) { toast(e.message); } }));
   $$("[data-save]").forEach((b) => (b.onclick = async () => { const ids = $$(`[data-acc="${b.dataset.save}"]`).filter((c) => c.checked).map((c) => c.value); try { await api(`/api/access/${b.dataset.save}`, { method: "PUT", body: { profile_ids: ids } }); toast("Access saved"); } catch (e) { toast(e.message); } }));
   $$("[data-rm]").forEach((b) => (b.onclick = async () => { if (!confirm("Remove this person's access to your family?")) return; try { await api(`/api/access/${b.dataset.rm}`, { method: "PUT", body: { remove: true } }); router(); } catch (e) { toast(e.message); } }));
-  $("#inv").onclick = async () => { try { const r = await api("/api/invite", { body: { email: $("#ie").value, profile_ids: $$("[data-inv]").filter((c) => c.checked).map((c) => c.value) } }); toast(r.note, 5000); router(); } catch (e) { toast(e.message); } };
+  const invBody = (send) => ({ email: $("#ie").value, send_email: send, profile_ids: $$("[data-inv]").filter((c) => c.checked).map((c) => c.value) });
+  $("#inv").onclick = async () => { try { const r = await api("/api/invite", { body: invBody(true) }); toast(r.emailed ? r.note : (r.email_error || r.note), 6000); if (!r.emailed) await copyLink(r.link); router(); } catch (e) { toast(e.message); } };
+  $("#invl").onclick = async () => { try { const r = await api("/api/invite", { body: invBody(false) }); await copyLink(r.link); router(); } catch (e) { toast(e.message); } };
 }
 async function profile(id) {
   if (ME.role !== "family_admin") { app.innerHTML = `<div class="card"><p class="err">Only the Family Admin can edit profiles.</p></div>`; return; }
@@ -1191,7 +1270,8 @@ async function profile(id) {
   const medRow = (m = {}) => `<div class="medrow" data-mr><input placeholder="Medicine" data-k="name" value="${esc(m.name || "")}"><input placeholder="Dose" data-k="dose" value="${esc(m.dose || "")}"><input placeholder="How often" data-k="frequency" value="${esc(m.frequency || "")}"><input type="date" title="Since" data-k="since" value="${esc(m.since || "")}"><button type="button" class="small ghost" data-x>✕</button></div>`;
   const cRow = (c = {}) => `<div class="medrow" data-cr style="grid-template-columns:2fr 1fr 2fr auto"><input placeholder="Name" data-k="name" value="${esc(c.name || "")}"><input placeholder="Relation" data-k="relation" value="${esc(c.relation || "")}"><input placeholder="Phone" type="tel" data-k="phone" value="${esc(c.phone || "")}"><button type="button" class="small ghost" data-x>✕</button></div>`;
   app.innerHTML = `<p><a href="#member/${id}">← ${esc(d.member.name)}</a></p><h1>Edit ${esc(d.member.name)}</h1>
-  <form class="card" id="f"><div class="grid2"><div><label for="pn">Name</label><input id="pn" value="${esc(d.member.name)}"></div><div><label for="prl">Relation</label><select id="prl">${["Self", "Spouse", "Child", "Father", "Mother", "Other"].map((r) => `<option ${r === d.member.relation ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+  <form class="card" id="f"><div class="grid2"><div><label for="pn">Name</label><input id="pn" value="${esc(d.member.name)}"></div><div><label for="prl">Relation</label><select id="prl">${RELATIONS.map((r) => `<option ${r === d.member.relation ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+  <div style="grid-column:1/-1"><label for="pem">Email (optional: lets this person log in to the same family records)</label><input id="pem" type="email" value="${esc(d.member.email || "")}">${d.member.email ? `<p class="mute">${({ joined: "Joined ✓", pending_accept: "Invited. Waiting for them to accept.", not_registered: "Not registered yet. Send an invite from Family & Access.", none: "" })[d.member.email_state] || ""}</p>` : ""}</div>
   <div><label for="pa">Date of birth or age</label><input id="pa" value="${esc(p.dob_or_age || "")}"></div><div><label for="pg">Gender</label><input id="pg" value="${esc(p.gender || "")}"></div><div><label for="pb">Blood group</label><input id="pb" value="${esc(p.blood_group || "")}"></div></div>
   <label for="pal">Allergies</label><input id="pal" value="${esc(p.allergies || "")}"><label for="plt">Long-term conditions</label><input id="plt" value="${esc(p.long_term_conditions || "")}">
   <h3>Current medicines</h3><div id="ml">${meds.map(medRow).join("")}</div><button type="button" class="small" id="am">+ Add medicine</button>
@@ -1207,8 +1287,8 @@ async function profile(id) {
   $("#f").onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api(`/api/members/${id}`, { method: "PUT", body: { display_name: $("#pn").value, relation: $("#prl").value, profile: { dob_or_age: $("#pa").value, gender: $("#pg").value, blood_group: $("#pb").value, allergies: $("#pal").value, long_term_conditions: $("#plt").value, current_medicines: rows("[data-mr]"), emergency_contacts: rows("[data-cr]"), family_doctor: { name: $("#fdn").value, phone: $("#fdp").value }, emergency_card_enabled: $("#ecard").checked } } });
-      invalidate(id); await refreshMe(); toast("Saved"); go(`member/${id}`);
+      const r = await api(`/api/members/${id}`, { method: "PUT", body: { display_name: $("#pn").value, relation: $("#prl").value, email: $("#pem").value, profile: { dob_or_age: $("#pa").value, gender: $("#pg").value, blood_group: $("#pb").value, allergies: $("#pal").value, long_term_conditions: $("#plt").value, current_medicines: rows("[data-mr]"), emergency_contacts: rows("[data-cr]"), family_doctor: { name: $("#fdn").value, phone: $("#fdp").value }, emergency_card_enabled: $("#ecard").checked } } });
+      invalidate(id); await refreshMe(); toast(r.email_state === "not_registered" ? "Saved. That email isn't registered yet: send an invite from Family & Access." : "Saved", 5000); go(`member/${id}`);
     } catch (er) { $("#er").textContent = er.message; }
   };
 }
@@ -1220,6 +1300,14 @@ async function settings() {
   app.innerHTML = `<h1>Settings</h1>
   ${(() => { const gd = ME.google?.drive_mode === "google"; return `<div class="card"><h3 style="margin-top:0">Storage</h3>${ME.family?.drive_connected ? `<p><span class="chip green">${gd ? "Google Drive ✓" : "Folder on this computer ✓"}</span></p>${admin && !gd ? `<p class="mute" style="overflow-wrap:anywhere">Folder: <code>${esc(ME.family.drive_root)}</code></p>` : ""}${gd ? `<p class="mute">Records sync to the SehatKatha folder in your Google Drive. Manage it under Google account below.</p>` : ""}` : `<p><span class="chip red">Not connected</span></p>`}
   ${admin && !gd ? (ME.family?.drive_connected ? `<button type="button" class="danger" id="disc">Disconnect storage</button><p class="mute">Disconnecting stops all access. Your files stay in the folder.</p>` : `<button type="button" class="primary" id="conn">Connect storage</button>`) : ""}</div>`; })()}
+  ${invitationsHtml()}
+  ${ME.families?.length > 1 ? `<div class="card"><h3 style="margin-top:0">Your families</h3><p class="mute">You belong to more than one family space. Pick which one is open.</p>${ME.families.map((f) => `<div class="row" style="margin:6px 0"><b class="grow">${esc(f.name)}</b>${f.current ? `<span class="chip green">Open now</span>` : `<button type="button" class="small" data-sw="${f.membership_id}">Open</button>`}</div>`).join("")}</div>` : ""}
+  ${ME.storage?.can_choose ? `<div class="card" id="stcard"><h3 style="margin-top:0">Where your documents are saved</h3>
+    <p class="mute">This is for photos and files you upload (prescriptions, reports, insurance). The family's health record itself always stays in the family folder.</p>
+    <label class="check"><input type="radio" name="stp" value="family" ${ME.storage.pref === "family" ? "checked" : ""}><span><b>Family Drive</b> <span class="chip green">Recommended</span><br><span class="mute">${esc(ME.storage.family_owner)}'s Google Drive. Keeping everything in one place makes it easy to find and share.</span></span></label>
+    <label class="check"><input type="radio" name="stp" value="own" ${ME.storage.pref === "own" ? "checked" : ""}><span><b>My own Google Drive</b><br><span class="mute">${ME.storage.own?.connected ? `Connected: ${esc(ME.storage.own.email || "")}` : "You'll sign in with Google. SehatKatha can only touch files it creates."}</span></span></label>
+    <p class="mute">A change applies to <b>new</b> uploads only. Files already saved stay where they are, and the app keeps showing them all, each from its own Drive.</p>
+    ${ME.storage.own?.connected ? `<button type="button" class="small ghost" id="odd">Disconnect my Drive</button>` : ""}</div>` : ""}
   <div class="card" id="gcard"><h3 style="margin-top:0">Google account</h3>${googleRows(admin)}</div>
   <div class="card installcard" id="inst" hidden><div class="grow"><b>Install SehatKatha</b><p class="mute">Add it to your phone's home screen or your computer's dock. It opens like an app.</p></div><button type="button" class="primary small" id="instb">Install</button></div>
   <div class="card"><h3 style="margin-top:0">AI</h3><p>${ME.ai.enabled ? `On · model <code>${esc(ME.ai.model)}</code> (lowest-cost Claude model)` : `Demo mode — AI is off. Set ANTHROPIC_API_KEY and restart to turn it on.`}</p></div>
@@ -1230,6 +1318,15 @@ async function settings() {
   ${admin ? `<h2>Activity log</h2><div class="card scroll" id="act"><p class="mute">Loading…</p></div>` : ""}
   <p class="mute">Signed in as ${esc(ME.user.email)} · ${admin ? "Family Admin" : "Family Member"}</p><button type="button" id="lo" style="width:100%">Log out</button>`;
   $("#lo").onclick = logout;
+  bindInvitations();
+  $$("[data-sw]").forEach((b) => (b.onclick = async () => { try { await api("/api/switch-family", { body: { membership_id: b.dataset.sw } }); invalidate(); await refreshMe(); go("home"); } catch (e) { toast(e.message); } }));
+  $$('input[name="stp"]').forEach((r) => (r.onchange = async () => {
+    try {
+      if (r.value === "own" && !ME.storage.own?.connected) { if (!(await config()).google_configured) { toast("Google isn't set up on this server, so your own Drive can't be connected."); return settings(); } location.href = "/api/google/start?purpose=owndrive"; return; }
+      await api("/api/storage", { body: { pref: r.value } }); toast(r.value === "own" ? "New documents will go to your own Drive." : "New documents will go to the family Drive."); await refreshMe();
+    } catch (e) { toast(e.message); settings(); }
+  }));
+  $("#odd") && ($("#odd").onclick = async () => { if (!confirm("Disconnect your Drive? New documents go to the family Drive. Documents already in your Drive stay there and still show in the app.")) return; try { await api("/api/google/disconnect", { body: { service: "owndrive" } }); await refreshMe(); settings(); } catch (e) { toast(e.message); } });
   $("#disc") && ($("#disc").onclick = async () => { if (!confirm("Disconnect storage? Logging stops until you reconnect. Files stay in the folder.")) return; await api("/api/drive/disconnect", { body: {} }); invalidate(); router(); });
   $("#conn") && ($("#conn").onclick = () => go("setup"));
   bindGoogle();

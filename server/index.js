@@ -12,6 +12,7 @@ import * as L from "./logic.js";
 import { seedDemo, ensureDemoOwner } from "./seed.js";
 import * as G from "./google.js";
 import { mountAdmin } from "./admin.js";
+import * as Mailer from "./mailer.js";
 import { settings as platformSettings, isPlatformAdmin, plog } from "./platform.js";
 S.hooks.onWrite = G.queuePush;
 S.hooks.onRename = G.renameRemote;
@@ -55,15 +56,31 @@ function ctx(req, { needFamily = true } = {}) {
   if (!user) throw err(401, "Please log in.");
   if (user.deactivated) throw err(403, "This account has been deactivated. Contact SehatKatha support.");
   if (user.pending) throw err(403, "Your account is waiting for approval by the SehatKatha team.");
-  const membership = d.memberships.find((m) => m.user_id === uid && m.status === "active");
+  // A person can belong to more than one family (e.g. their own and their spouse's); they pick which one is open.
+  const actives = d.memberships.filter((m) => m.user_id === uid && m.status === "active" && d.families.some((f) => f.id === m.family_id));
+  const membership = actives.find((m) => m.id === user.current_membership_id) || actives[0];
   const family = membership && d.families.find((f) => f.id === membership.family_id);
   if (needFamily && !family) throw err(409, "Create or join a family first.");
   const isAdmin = membership?.role === "family_admin";
   const profiles = family ? d.profiles.filter((p) => p.family_id === family.id) : [];
-  const accessIds = isAdmin ? profiles.map((p) => p.id) : d.access.filter((a) => a.membership_id === membership?.id).map((a) => a.member_profile_id);
+  const accessIds = isAdmin || membership?.access_all ? profiles.map((p) => p.id) : d.access.filter((a) => a.membership_id === membership?.id).map((a) => a.member_profile_id);
   const accessible = profiles.filter((p) => accessIds.includes(p.id) && !p.is_archived);
-  return { user, membership, family, isAdmin, accessible, d };
+  return { user, membership, actives, family, isAdmin, accessible, d };
 }
+const EMAIL_RE = /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/;
+const appBase = (req) => (process.env.APP_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+// Invitations waiting for this person: a family admin added their email (or invited them).
+// A person with no family yet joins straight away; someone who already has their own family gets to accept or decline.
+function claimInvites(d, u) {
+  const pend = d.memberships.filter((m) => m.status === "invited" && m.email === u.email);
+  for (const m of pend) m.user_id = u.id;
+  if (pend[0] && !d.memberships.some((m) => m.user_id === u.id && m.status === "active")) { pend[0].status = "active"; u.current_membership_id = pend[0].id; }
+  return pend.length;
+}
+const pendingFor = (d, u) => d.memberships.filter((m) => m.status === "invited" && m.email === u.email).map((m) => {
+  const f = d.families.find((x) => x.id === m.family_id);
+  return { membership_id: m.id, family_name: f?.name || "A family", from: d.users.find((x) => x.id === f?.admin_user_id)?.name || "" };
+});
 function requireAdmin(c) { if (!c.isAdmin) throw err(403, "Only the Family Admin can do this."); }
 function requireDrive(c) { if (!c.family.drive_connected) throw err(409, "Connect your storage folder (Drive) first."); }
 function memberOf(c, id) {
@@ -85,10 +102,8 @@ app.post("/api/register", (req, res) => {
     const { salt, hash } = S.hashPassword(password);
     const u = { id: S.id("u_"), email: em, name: String(name).trim(), salt, pass_hash: hash, created_at: S.now() };
     d.users.push(u);
-    // Accept a pending invite for this email (invited people never wait for approval).
-    const inv = d.memberships.find((m) => m.status === "invited" && m.email === em);
-    if (inv) { inv.user_id = u.id; inv.status = "active"; }
-    else if (ps.signup_mode === "approval") u.pending = true;
+    // Join any family that invited this email (invited people never wait for approval).
+    if (!claimInvites(d, u) && ps.signup_mode === "approval") u.pending = true;
     return u;
   });
   plog("auth", "USER_REGISTERED", { pending: !!user.pending });
@@ -107,7 +122,7 @@ app.post("/api/login", (req, res) => {
   if (u.pending) throw fail(403, "pending", "Your account is waiting for approval by the SehatKatha team. You'll get access once it's approved.");
   const admin = isPlatformAdmin(u);
   if (!platformSettings().login_password && !admin) throw fail(403, "password_signin_off", "Email sign-in is turned off. Use “Continue with Google”.");
-  S.mutateDb((d) => { const x = d.users.find((y) => y.id === u.id); if (x) x.last_login_at = S.now(); });
+  S.mutateDb((d) => { const x = d.users.find((y) => y.id === u.id); if (x) { x.last_login_at = S.now(); claimInvites(d, x); } });
   plog("auth", admin ? "ADMIN_LOGIN" : "LOGIN", { user: u.email });
   startSession(res, u.id);
   res.json({ ok: true, platform_admin: admin });
@@ -126,10 +141,19 @@ app.get("/api/me", (req, res) => {
     family: c.family ? { id: c.family.id, name: c.family.name, drive_connected: !!c.family.drive_connected, drive_root: c.isAdmin ? c.family.drive_root : null } : null,
     role: c.membership?.role || null,
     members: c.accessible.map((p) => ({ id: p.id, name: p.display_name, relation: p.relation })),
+    families: c.actives.map((m) => ({ membership_id: m.id, name: c.d.families.find((f) => f.id === m.family_id).name, role: m.role, current: m.id === c.membership.id })),
+    invitations: pendingFor(c.d, c.user),
+    storage: storageInfo(c),
     ai: { enabled: AI.aiEnabled(), model: AI.MODEL },
     google: googleInfo(c),
   });
 });
+// Where this person's uploaded documents go: the family drive (default) or their own Google Drive.
+function storageInfo(c) {
+  const own = S.storeOfUser(c.d, c.user.id);
+  const mine = c.user.storage_pref === "own" && own?.google_drive ? "own" : "family";
+  return { can_choose: !!c.family && !c.isAdmin, pref: mine, own: own ? { connected: !!own.google_drive, email: own.google_drive?.email || null } : null, family_owner: c.d.users.find((u) => u.id === c.family?.admin_user_id)?.name || "the Family Admin" };
+}
 function googleInfo(c) {
   const f = c.family, gd = f?.google_drive, st = f ? G.status.get(f.id) : null;
   return {
@@ -143,12 +167,18 @@ function googleInfo(c) {
 
 app.post("/api/family", (req, res) => {
   const c = ctx(req, { needFamily: false });
-  if (c.membership) throw err(409, "You already belong to a family.");
-  const name = String(req.body?.name || "").trim() || `${c.user.name}'s family`;
+  if (c.membership) throw err(409, "You already have a family space.");
+  // "solo" = just for me; "family" = I'll add relatives. Both create the same space: you can add family members at any time.
+  const solo = req.body?.mode === "solo";
+  const name = String(req.body?.name || "").trim() || (solo ? `${c.user.name}'s health records` : `${c.user.name}'s family`);
   S.mutateDb((d) => {
     const f = { id: S.id("f_"), name, admin_user_id: c.user.id, drive_root: null, drive_connected: false, created_at: S.now() };
     d.families.push(f);
-    d.memberships.push({ id: S.id("ms_"), family_id: f.id, user_id: c.user.id, email: c.user.email, role: "family_admin", status: "active", linked_member_profile_id: null });
+    const self = { id: S.id("m_"), family_id: f.id, display_name: c.user.name, relation: "Self", folder: S.safeFolderName(c.user.name), is_archived: false, email: c.user.email };
+    d.profiles.push(self);
+    const m = { id: S.id("ms_"), family_id: f.id, user_id: c.user.id, email: c.user.email, role: "family_admin", status: "active", linked_member_profile_id: self.id };
+    d.memberships.push(m);
+    d.users.find((u) => u.id === c.user.id).current_membership_id = m.id;
   });
   res.json({ ok: true });
 });
@@ -206,7 +236,7 @@ const dedupe = (a) => [...new Map(a.map((b) => [b.text, b])).values()];
 // ------------------------------------------------------------------ members
 const PROFILE_FIELDS = ["dob_or_age", "gender", "blood_group", "allergies", "long_term_conditions", "current_medicines", "emergency_contacts", "family_doctor", "emergency_card_enabled"];
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
-const RELATIONS = ["Self", "Spouse", "Child", "Father", "Mother", "Other"];
+const RELATIONS = ["Self", "Spouse", "Son", "Daughter", "Child", "Father", "Mother", "Brother", "Sister", "Grandfather", "Grandmother", "Other"];
 
 app.post("/api/members", (req, res) => {
   const c = ctx(req); requireAdmin(c); requireDrive(c);
@@ -216,12 +246,50 @@ app.post("/api/members", (req, res) => {
   if (!RELATIONS.includes(b.relation)) throw err(400, "Pick a relation.");
   const existing = S.db().profiles.filter((p) => p.family_id === c.family.id);
   if (existing.some((p) => p.display_name.toLowerCase() === name.toLowerCase())) throw err(409, "A member with this name already exists.");
+  const em = String(b.email || "").trim().toLowerCase();
+  if (em && !EMAIL_RE.test(em)) throw err(400, "Check the email address.");
+  if (em && em === c.user.email) throw err(400, "That's your own email; you're already in the family.");
   const p = { id: S.id("m_"), family_id: c.family.id, display_name: name, relation: b.relation, folder: S.safeFolderName(name), is_archived: false };
   S.createMemberFolder(c.family, p, pick(b, PROFILE_FIELDS));
-  S.mutateDb((d) => d.profiles.push(p));
+  let email_state = "none";
+  S.mutateDb((d) => { d.profiles.push(p); if (em) email_state = linkEmail(d, c, p.id, em); });
   S.writeFamilyIndex(c.family);
   act(c, p.id, "MEMBER_ADDED");
-  res.json({ id: p.id });
+  res.json({ id: p.id, email_state });
+});
+
+// ---- Linking a family member to an email address (optional) ----
+// Registered email -> that person joins this family. Unregistered -> flagged "not registered", and the admin can invite them.
+// Linked people see all family profiles by default (access_all); the Family Admin can narrow it under Family & Access.
+function linkEmail(d, c, profileId, em) {
+  const p = d.profiles.find((x) => x.id === profileId);
+  p.email = em;
+  const u = d.users.find((x) => x.email === em);
+  let m = d.memberships.find((x) => x.family_id === c.family.id && x.email === em && x.status !== "removed");
+  if (!m) {
+    m = { id: S.id("ms_"), family_id: c.family.id, user_id: u?.id || null, email: em, role: "family_member", status: "invited", linked_member_profile_id: p.id, access_all: true };
+    d.memberships.push(m);
+  } else if (!m.linked_member_profile_id) m.linked_member_profile_id = p.id;
+  if (m.status === "invited" && u) {
+    m.user_id = u.id;
+    if (!d.memberships.some((x) => x.user_id === u.id && x.status === "active")) { m.status = "active"; u.current_membership_id = m.id; }
+  }
+  return emailState(d, c.family.id, p);
+}
+// none | joined | pending_accept (registered, already has a family of their own: waiting to accept) | not_registered
+function emailState(d, familyId, p) {
+  if (!p.email) return "none";
+  const m = d.memberships.find((x) => x.family_id === familyId && x.email === p.email && x.status !== "removed");
+  if (!m) return "none";
+  if (m.status === "active") return "joined";
+  return m.user_id || d.users.some((u) => u.email === p.email) ? "pending_accept" : "not_registered";
+}
+// Admin-only live check while typing an email in the add-member form.
+app.get("/api/email-status", (req, res) => {
+  const c = ctx(req); requireAdmin(c);
+  const em = String(req.query.email || "").trim().toLowerCase();
+  if (!EMAIL_RE.test(em)) return res.json({ valid: false });
+  res.json({ valid: true, own: em === c.user.email, registered: c.d.users.some((u) => u.email === em), in_family: c.d.memberships.some((m) => m.family_id === c.family.id && m.email === em && m.status === "active") });
 });
 
 app.put("/api/members/:id", (req, res) => {
@@ -234,10 +302,24 @@ app.put("/api/members/:id", (req, res) => {
     Object.assign(p, { display_name: b.display_name.trim(), folder });
   }
   if (b.relation && RELATIONS.includes(b.relation)) S.mutateDb((d) => { d.profiles.find((q) => q.id === p.id).relation = b.relation; });
+  let email_state;
+  if (b.email !== undefined) {
+    const em = String(b.email || "").trim().toLowerCase();
+    if (em && !EMAIL_RE.test(em)) throw err(400, "Check the email address.");
+    if (em && em === c.user.email && p.relation !== "Self") throw err(400, "That's your own email.");
+    S.mutateDb((d) => {
+      const prof = d.profiles.find((q) => q.id === p.id);
+      if (prof.email && prof.email !== em) { // old address: drop it if it never joined and no other profile uses it
+        const old = d.memberships.find((m) => m.family_id === c.family.id && m.email === prof.email && m.status === "invited");
+        if (old && !d.profiles.some((q) => q.id !== prof.id && q.email === prof.email)) { old.status = "removed"; for (const i of d.invites) if (i.membership_id === old.id) i.status = "revoked"; }
+      }
+      if (em) email_state = linkEmail(d, c, p.id, em); else delete prof.email;
+    });
+  }
   S.mutateRecord(c.family, p, (rec) => { Object.assign(rec.profile, pick(b.profile || {}, PROFILE_FIELDS), { updated_at: S.now() }); });
   S.writeFamilyIndex(S.db().families.find((f) => f.id === c.family.id));
   act(c, p.id, "PROFILE_UPDATED");
-  res.json({ ok: true });
+  res.json({ ok: true, email_state });
 });
 
 app.post("/api/members/:id/archive", (req, res) => {
@@ -254,16 +336,32 @@ app.get("/api/members/:id", (req, res) => {
   const p = memberOf(c, req.params.id);
   const rec = S.readRecord(c.family, p);
   res.json({
-    member: { id: p.id, name: p.display_name, relation: p.relation },
+    member: { id: p.id, name: p.display_name, relation: p.relation, email: c.isAdmin ? p.email || "" : "", email_state: c.isAdmin ? emailState(c.d, c.family.id, p) : "none" },
     record: rec,
     alerts: L.alertsFor(rec),
     pattern: L.patternNote(rec),
     conditions: rec.conditions.map((cd) => L.conditionSummary(rec, cd)),
     next_status: Object.fromEntries(rec.episodes.map((e) => [e.id, L.allowedNext(e, c.isAdmin)])),
+    stores: storeLabels(c),
     is_admin: c.isAdmin,
   });
 });
 
+// Names of the personal Drives holding some of this family's documents ("@us_x/..." paths), for labels in the app.
+function storeLabels(c) {
+  const out = {};
+  for (const m of c.d.memberships.filter((x) => x.family_id === c.family.id && x.status === "active")) {
+    const st = S.storeOfUser(c.d, m.user_id);
+    if (st) out[st.id] = c.d.users.find((u) => u.id === m.user_id)?.name || "a family member";
+  }
+  return out;
+}
+// Where a file uploaded by this person is saved: their own Google Drive if they chose that, else the family drive.
+function uploadTarget(c, p) {
+  const st = !c.isAdmin && c.user.storage_pref === "own" ? S.storeOfUser(c.d, c.user.id) : null;
+  if (st?.google_drive && st.drive_root) { const folder = S.storeFolderFor(st.id, p); return { store: S.storeById(S.db(), st.id), prof: { folder }, prefix: `@${st.id}/${folder}/`, where: `your Google Drive › ${st.root_name}/${folder}` }; }
+  return { store: c.family, prof: p, prefix: "", where: `SehatKatha/${p.folder}` };
+}
 // Admin-only delete of any record row (FR: only admin deletes).
 app.delete("/api/members/:id/rows/:tab/:rowId", (req, res) => {
   const c = ctx(req); requireAdmin(c); requireDrive(c);
@@ -460,11 +558,12 @@ app.post("/api/docs/file", (req, res) => {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(f.document_date || "") ? f.document_date : null;
   const sortDate = date || String(b.captured_at || S.now()).slice(0, 10);
   const docId = S.id("d_");
+  const tgt = uploadTarget(c, p);
   const saved = [];
   up.files.forEach((file, i) => {
     const ext = path.extname(file.name).toLowerCase() || (file.mime === "application/pdf" ? ".pdf" : ".jpg");
     const name = `${sortDate}_${type.replace(/\s+/g, "-")}_${slug(f.doctor_or_lab) || "Unknown"}${up.files.length > 1 ? `_p${i + 1}` : ""}${ext}`;
-    saved.push(S.saveFile(c.family, p, SUBFOLDER_FOR[type], name, fs.readFileSync(file.path)));
+    saved.push(tgt.prefix + S.saveFile(tgt.store, tgt.prof, SUBFOLDER_FOR[type], name, fs.readFileSync(file.path)));
     fs.rm(file.path, () => {});
   });
   pending.delete(b.upload_id);
@@ -509,7 +608,7 @@ app.post("/api/docs/file", (req, res) => {
     }
   });
   act(c, p.id, "DOC_FILED", { doc_type: type });
-  res.json({ ok: true, doc_id: docId, files: saved, folder: `SehatKatha/${p.folder}/${SUBFOLDER_FOR[type]}`, suggest_doctor_consulted: suggest });
+  res.json({ ok: true, doc_id: docId, files: saved, folder: `${tgt.where}/${SUBFOLDER_FOR[type]}`, suggest_doctor_consulted: suggest });
 });
 
 // Aadhaar / PAN / other IDs: image only — never sent to AI, never indexed (FR-INS-04, PR7).
@@ -519,9 +618,10 @@ app.post("/api/members/:id/ids", upload.array("files", 4), (req, res) => {
   const type = ["Aadhaar", "PAN", "Other"].includes(req.body.id_type) ? req.body.id_type : "Other";
   const files = req.files || [];
   if (!files.length) throw err(400, "Choose the photo or PDF of the ID.");
+  const tgt = uploadTarget(c, p);
   const saved = files.map((f, i) => {
     const ext = path.extname(f.originalname).toLowerCase() || ".jpg";
-    const rel = S.saveFile(c.family, p, "Insurance & IDs", `${type}${files.length > 1 ? `_${i + 1}` : ""}${ext}`, fs.readFileSync(f.path));
+    const rel = tgt.prefix + S.saveFile(tgt.store, tgt.prof, "Insurance & IDs", `${type}${files.length > 1 ? `_${i + 1}` : ""}${ext}`, fs.readFileSync(f.path));
     fs.rm(f.path, () => {});
     return rel;
   });
@@ -533,7 +633,7 @@ app.post("/api/members/:id/ids", upload.array("files", 4), (req, res) => {
 app.get("/api/members/:id/file", (req, res) => {
   const c = ctx(req); requireDrive(c);
   const p = memberOf(c, req.params.id);
-  const full = S.filePath(c.family, p, String(req.query.path || ""));
+  const full = S.resolveFile(c.d, c.family, p, String(req.query.path || ""));
   if (!fs.existsSync(full)) throw err(404, "File not found in storage.");
   res.setHeader("Cache-Control", "private, no-store");
   if (req.query.download) res.attachment(path.basename(full));
@@ -883,27 +983,112 @@ app.get("/api/access", (req, res) => {
   const d = c.d;
   const profiles = d.profiles.filter((p) => p.family_id === c.family.id);
   res.json({
-    profiles: profiles.map((p) => ({ id: p.id, name: p.display_name, relation: p.relation, archived: !!p.is_archived })),
+    profiles: profiles.map((p) => ({ id: p.id, name: p.display_name, relation: p.relation, archived: !!p.is_archived, email: p.email || "", email_state: emailState(d, c.family.id, p) })),
+    email_sending: Mailer.configured(),
     users: d.memberships.filter((m) => m.family_id === c.family.id).map((m) => ({
       membership_id: m.id, email: m.email, name: d.users.find((u) => u.id === m.user_id)?.name || "", role: m.role, status: m.status,
-      profile_ids: m.role === "family_admin" ? profiles.map((p) => p.id) : d.access.filter((a) => a.membership_id === m.id).map((a) => a.member_profile_id),
+      profile_ids: m.role === "family_admin" || m.access_all ? profiles.map((p) => p.id) : d.access.filter((a) => a.membership_id === m.id).map((a) => a.member_profile_id),
     })),
   });
 });
-app.post("/api/invite", (req, res) => {
+app.post("/api/invite", async (req, res) => {
   const c = ctx(req); requireAdmin(c);
   const em = String(req.body?.email || "").trim().toLowerCase();
   if (!/^\S+@\S+\.\S+$/.test(em)) throw err(400, "Enter a valid email.");
   const ids = (req.body?.profile_ids || []).filter((x) => c.d.profiles.some((p) => p.id === x && p.family_id === c.family.id));
+  if (em === c.user.email) throw err(400, "That's your own email.");
+  let mid;
   S.mutateDb((d) => {
-    if (d.memberships.some((m) => m.email === em && m.status !== "removed")) throw err(409, "This person is already invited or in a family.");
+    if (d.memberships.some((m) => m.email === em && m.family_id === c.family.id && m.status !== "removed")) throw err(409, "This person is already invited or in your family.");
     const u = d.users.find((x) => x.email === em);
-    const m = { id: S.id("ms_"), family_id: c.family.id, user_id: u?.id || null, email: em, role: "family_member", status: u ? "active" : "invited", linked_member_profile_id: null };
-    d.memberships.push(m);
+    const m = { id: S.id("ms_"), family_id: c.family.id, user_id: u?.id || null, email: em, role: "family_member", status: "invited", linked_member_profile_id: null };
+    d.memberships.push(m); mid = m.id;
     for (const pid of ids) d.access.push({ id: S.id("pa_"), membership_id: m.id, member_profile_id: pid });
+    if (u && !d.memberships.some((x) => x.user_id === u.id && x.status === "active")) { m.status = "active"; u.current_membership_id = m.id; }
   });
   act(c, null, "ACCESS_CHANGED");
-  res.json({ ok: true, note: "They can now sign up with this email to join your family." });
+  const inv = await sendInvite(req, c, mid, req.body?.send_email !== false, "");
+  res.json({ ok: true, ...inv, note: inv.emailed ? "Invite emailed. You can also copy the link." : "Invite created. Copy the link and send it to them." });
+});
+
+// ---- Invites: an email and/or a link to copy (WhatsApp etc.). The link opens a sign-up (or log-in) page for that email. ----
+const INVITE_DAYS = 30;
+async function sendInvite(req, c, membershipId, sendEmail, memberName) {
+  let token, em, m;
+  S.mutateDb((d) => {
+    m = d.memberships.find((x) => x.id === membershipId && x.family_id === c.family.id);
+    em = m.email;
+    let inv = d.invites.find((i) => i.membership_id === m.id && i.status === "pending" && Date.parse(i.expires_at) > Date.now());
+    if (!inv) { inv = { id: S.id("inv_"), token: crypto.randomBytes(18).toString("base64url"), membership_id: m.id, family_id: c.family.id, email: em, invited_by: c.user.id, status: "pending", created_at: S.now(), expires_at: new Date(Date.now() + INVITE_DAYS * 864e5).toISOString() }; d.invites.push(inv); }
+    token = inv.token;
+  });
+  const link = `${appBase(req)}/#invite/${token}`;
+  let emailed = false, email_error = null;
+  if (sendEmail) {
+    const t = platformSettings().email_templates.invite;
+    const fill = (x) => x.replaceAll("{user_name}", memberName || em).replaceAll("{admin_name}", c.user.name).replaceAll("{family_name}", c.family.name).replaceAll("{app_url}", appBase(req)).replaceAll("{invite_link}", link);
+    const body = fill(t.body) + (t.body.includes("{invite_link}") ? "" : `\n\nJoin here: ${link}`);
+    const r = await Mailer.send({ to: em, subject: fill(t.subject), text: body });
+    emailed = r.sent; email_error = r.sent ? null : r.reason;
+    S.mutateDb((d) => { const i = d.invites.find((x) => x.token === token); if (i && r.sent) i.emailed_at = S.now(); });
+  }
+  act(c, null, emailed ? "INVITE_EMAILED" : "INVITE_LINK_CREATED");
+  return { link, emailed, email_error, email: em };
+}
+// Invite (or re-invite) the person linked to a family member's email.
+app.post("/api/members/:id/invite", async (req, res) => {
+  const c = ctx(req); requireAdmin(c);
+  const p = memberOf(c, req.params.id);
+  const m = p.email && c.d.memberships.find((x) => x.family_id === c.family.id && x.email === p.email && x.status !== "removed");
+  if (!m) throw err(400, "Add an email address for this member first.");
+  if (m.status === "active") throw err(409, "They have already joined your family.");
+  res.json(await sendInvite(req, c, m.id, req.body?.send_email !== false, p.display_name));
+});
+app.post("/api/access/:mid/invite", async (req, res) => {
+  const c = ctx(req); requireAdmin(c);
+  const m = c.d.memberships.find((x) => x.id === req.params.mid && x.family_id === c.family.id);
+  if (!m || m.status !== "invited") throw err(400, "There is no open invitation for this person.");
+  res.json(await sendInvite(req, c, m.id, req.body?.send_email !== false, ""));
+});
+// Public: what an invite link is for (needs the secret token). Used by the invite page.
+app.get("/api/invite/:token", (req, res) => {
+  const d = S.db();
+  const inv = d.invites.find((i) => i.token === req.params.token);
+  if (!inv || inv.status !== "pending" || Date.parse(inv.expires_at) < Date.now()) throw err(410, "This invite link is no longer valid. Ask for a new one.");
+  const m = d.memberships.find((x) => x.id === inv.membership_id);
+  if (!m || m.status === "removed") throw err(410, "This invite link is no longer valid. Ask for a new one.");
+  const f = d.families.find((x) => x.id === inv.family_id);
+  res.json({ email: inv.email, family_name: f?.name || "a family", from: d.users.find((u) => u.id === inv.invited_by)?.name || "", registered: d.users.some((u) => u.email === inv.email), joined: m.status === "active" });
+});
+// A registered person who already has their own family accepts or declines an invitation.
+app.post("/api/invitations/:mid/:action", (req, res) => {
+  const c = ctx(req, { needFamily: false });
+  S.mutateDb((d) => {
+    const m = d.memberships.find((x) => x.id === req.params.mid && x.status === "invited" && x.email === c.user.email);
+    if (!m) throw err(404, "That invitation is no longer open.");
+    const u = d.users.find((x) => x.id === c.user.id);
+    if (req.params.action === "accept") { m.status = "active"; m.user_id = u.id; u.current_membership_id = m.id; for (const i of d.invites) if (i.membership_id === m.id) i.status = "accepted"; }
+    else if (req.params.action === "decline") { m.status = "removed"; for (const i of d.invites) if (i.membership_id === m.id) i.status = "revoked"; }
+    else throw err(404, "Unknown action.");
+  });
+  res.json({ ok: true });
+});
+app.post("/api/switch-family", (req, res) => {
+  const c = ctx(req, { needFamily: false });
+  if (!c.actives.some((m) => m.id === req.body?.membership_id)) throw err(404, "Family not found.");
+  S.mutateDb((d) => { d.users.find((u) => u.id === c.user.id).current_membership_id = req.body.membership_id; });
+  res.json({ ok: true });
+});
+// Where this person's uploaded documents are saved: "family" (the Family Admin's Drive) or "own" (their own Google Drive).
+// Only new files follow the choice; files already saved stay where they are and remain visible to everyone with access.
+app.post("/api/storage", (req, res) => {
+  const c = ctx(req);
+  if (c.isAdmin) throw err(400, "You're the Family Admin: the family's Drive is your Drive.");
+  const pref = req.body?.pref === "own" ? "own" : "family";
+  if (pref === "own" && !S.storeOfUser(c.d, c.user.id)?.google_drive) throw err(409, "Connect your Google Drive first.");
+  S.mutateDb((d) => { d.users.find((u) => u.id === c.user.id).storage_pref = pref; });
+  act(c, null, pref === "own" ? "STORAGE_OWN" : "STORAGE_FAMILY");
+  res.json({ ok: true });
 });
 app.put("/api/access/:mid", (req, res) => {
   const c = ctx(req); requireAdmin(c);
@@ -911,7 +1096,12 @@ app.put("/api/access/:mid", (req, res) => {
   S.mutateDb((d) => {
     const m = d.memberships.find((x) => x.id === req.params.mid && x.family_id === c.family.id);
     if (!m || m.role === "family_admin") throw err(400, "Can't change this user's access.");
-    if (req.body?.remove) { m.status = "removed"; d.access = d.access.filter((a) => a.membership_id !== m.id); return; }
+    if (req.body?.remove) {
+      m.status = "removed"; d.access = d.access.filter((a) => a.membership_id !== m.id);
+      for (const i of d.invites) if (i.membership_id === m.id) i.status = "revoked";
+      return;
+    }
+    m.access_all = false; // an explicit list replaces "everyone in the family"
     d.access = d.access.filter((a) => a.membership_id !== m.id);
     for (const pid of ids) d.access.push({ id: S.id("pa_"), membership_id: m.id, member_profile_id: pid });
   });
@@ -930,13 +1120,14 @@ app.get("/api/activity", (req, res) => {
 // ------------------------------------------------------------------ Google: sign in, Drive, Gmail
 const back = (res, hash, msg) => res.redirect(`/#${hash}${msg ? "?msg=" + encodeURIComponent(msg) : ""}`);
 app.get("/api/google/start", (req, res) => {
-  const purpose = ["login", "drive", "gmail"].includes(req.query.purpose) ? req.query.purpose : "login";
+  const purpose = ["login", "drive", "gmail", "owndrive"].includes(req.query.purpose) ? req.query.purpose : "login";
   if (purpose === "login" && !platformSettings().login_google) return back(res, "login", "Google sign-in is turned off.");
   let userId = null;
   if (purpose !== "login" && !sessions.get(cookie(req, "sk") || "")) return back(res, "login", "Please log in first.");
   if (purpose !== "login") {
-    const c = ctx(req, { needFamily: purpose === "drive" });
+    const c = ctx(req, { needFamily: purpose === "drive" || purpose === "owndrive" });
     if (purpose === "drive") requireAdmin(c);
+    if (purpose === "owndrive" && c.isAdmin) return back(res, "settings", "You're the Family Admin: the family's Drive is your Drive.");
     userId = c.user.id;
   }
   try { res.redirect(G.authUrl(req, purpose, userId)); }
@@ -957,9 +1148,7 @@ app.get("/api/google/callback", async (req, res) => {
         const isNew = !u;
         if (!u) { u = { id: S.id("u_"), email, name: claims.name || email.split("@")[0], salt: null, pass_hash: null, created_at: S.now() }; d.users.push(u); }
         u.google_sub = claims.sub; u.google_email = email; u.last_login_at = S.now();
-        const inv = d.memberships.find((m) => m.status === "invited" && m.email === email);
-        if (inv) { inv.user_id = u.id; inv.status = "active"; }
-        else if (isNew && platformSettings().signup_mode === "approval") u.pending = true;
+        if (!claimInvites(d, u) && isNew && platformSettings().signup_mode === "approval") u.pending = true;
         return { ...u };
       });
       if (user.deactivated) { plog("auth", "LOGIN_FAILED", { user: email, reason: "deactivated", method: "google" }); return back(res, "login", "This account has been deactivated. Contact SehatKatha support."); }
@@ -976,6 +1165,21 @@ app.get("/api/google/callback", async (req, res) => {
       S.mutateDb((d) => { d.users.find((u) => u.id === uid).gmail = { refresh_token: tokens.refresh_token, email: claims.email || "", connected_at: S.now() }; });
       const c = ctx(req, { needFamily: false }); if (c.family) act(c, null, "GMAIL_CONNECTED");
       return back(res, "settings", "Gmail connected ✓");
+    }
+    if (st.purpose === "owndrive") {
+      if (!scopes.includes(G.SCOPES.drive[2])) throw err(400, "Drive permission wasn't granted — tick the Drive box on Google's screen.");
+      const c = ctx(req);
+      let store = S.storeOfUser(c.d, uid);
+      const gd = { refresh_token: tokens.refresh_token, email: claims.email || "", connected_at: S.now() };
+      if (store) { G.forgetDrive(store.id); S.mutateDb((d) => { S.storeById(d, store.id).google_drive = gd; }); }
+      else S.mutateDb((d) => { d.drive_stores.push({ id: S.id("us_"), user_id: uid, root_name: "SehatKatha Documents", drive_mode: "google", drive_connected: true, google_drive: gd, drive_root: null, created_at: S.now() }); });
+      store = S.storeOfUser(S.db(), uid);
+      const r = S.connectDrive(store, "google");
+      S.mutateDb((d) => { const x = S.storeById(d, store.id); x.drive_root = r.root; x.drive_connected = true; d.users.find((u) => u.id === uid).storage_pref = "own"; });
+      await G.fullSync(store.id);
+      act(c, null, "OWN_DRIVE_CONNECTED");
+      const s2 = G.status.get(store.id);
+      return back(res, "settings", s2?.state === "error" ? `Drive connected, but the first sync had a problem: ${s2.last_error}` : "Your Google Drive is connected. New documents you upload will be saved there ✓");
     }
     // Drive
     if (!scopes.includes(G.SCOPES.drive[2])) throw err(400, "Drive permission wasn't granted — tick the Drive box on Google's screen.");
@@ -1006,6 +1210,18 @@ app.post("/api/google/disconnect", async (req, res) => {
     S.mutateDb((d) => { delete d.users.find((u) => u.id === c.user.id).gmail; });
     return res.json({ ok: true });
   }
+  if (service === "owndrive") {
+    const c = ctx(req);
+    const st = S.storeOfUser(c.d, c.user.id);
+    if (st?.google_drive) {
+      await G.fullSync(st.id).catch(() => {});
+      await G.revoke(st.google_drive.refresh_token);
+      // The local working copy stays, so documents already saved there remain viewable in the app; no new files go there.
+      S.mutateDb((d) => { delete S.storeById(d, st.id).google_drive; d.users.find((u) => u.id === c.user.id).storage_pref = "family"; });
+      G.forgetDrive(st.id);
+    }
+    return res.json({ ok: true });
+  }
   if (service === "drive") {
     const c = ctx(req); requireAdmin(c);
     await G.fullSync(c.family.id).catch(() => {}); // last push before letting go
@@ -1032,7 +1248,7 @@ app.post("/api/members/:id/gmail-draft", async (req, res) => {
   const to = String(b.to || "").trim();
   if (to && !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(to)) throw err(400, "Check the email address.");
   const paths = (b.paths || []).map(String).slice(0, 10);
-  const attachments = paths.map((rel) => { const full = S.filePath(c.family, p, rel); if (!fs.existsSync(full)) throw err(404, "A selected file is missing."); return { name: path.basename(full), mime: G.mimeOf(full), data: fs.readFileSync(full) }; });
+  const attachments = paths.map((rel) => { const full = S.resolveFile(c.d, c.family, p, rel); if (!fs.existsSync(full)) throw err(404, "A selected file is missing."); return { name: path.basename(full), mime: G.mimeOf(full), data: fs.readFileSync(full) }; });
   const size = attachments.reduce((n, a) => n + a.data.length, 0);
   if (size > 20 * 1024 * 1024) throw err(413, "These files are too large for one email (over 20 MB).");
   const r = await G.createDraft(c.user.gmail.refresh_token, { to, subject: String(b.subject || "Documents"), body: String(b.body || ""), attachments });
@@ -1059,6 +1275,6 @@ app.listen(PORT, HOST, () => {
   console.log(`SehatKatha running at http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`);
   console.log(`Storage (your "Drive"): ${S.DRIVE_DIR}`);
   console.log(G.configured() ? "Google: sign-in, Drive and Gmail available" : "Google: not configured (set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET to enable)");
-  for (const f of S.db().families) if (f.google_drive?.refresh_token) G.fullSync(f.id);
+  for (const f of G.allStores()) if (f.google_drive?.refresh_token) G.fullSync(f.id);
   console.log(AI.aiEnabled() ? `AI: on (${AI.MODEL})` : "AI: DEMO MODE (no ANTHROPIC_API_KEY) — rule-based fallbacks are used");
 });

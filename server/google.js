@@ -22,6 +22,7 @@ export const SCOPES = {
   drive: ["openid", "email", "https://www.googleapis.com/auth/drive.file"],
   gmail: ["openid", "email", "https://www.googleapis.com/auth/gmail.compose"],
 };
+SCOPES.owndrive = SCOPES.drive; // a member's own Drive for their documents: same permission (files the app creates)
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const DRIVE = "https://www.googleapis.com/drive/v3";
@@ -97,7 +98,10 @@ const writeIdx = (fid, x) => fs.writeFileSync(idxFile(fid), JSON.stringify(x));
 export const status = new Map(); // fid -> { state, pending, last_synced, last_error }
 const st = (fid) => { if (!status.has(fid)) status.set(fid, { state: "idle", pending: 0, last_synced: null, last_error: null }); return status.get(fid); };
 
-const fam = (fid) => S.db().families.find((f) => f.id === fid);
+// A "store" is a family's Drive, or one member's personal Drive for their documents (see store.js). Both sync the same way.
+export const allStores = (d = S.db()) => [...d.families, ...(d.drive_stores || [])];
+const fam = (fid) => allStores().find((f) => f.id === fid);
+const rootName = (f) => f?.root_name || ROOT_NAME;
 const refreshOf = (f) => f?.google_drive?.refresh_token;
 const q = (s) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
@@ -115,11 +119,11 @@ async function createFolder(refresh, name, parent) {
     body: JSON.stringify({ name, mimeType: FOLDER, ...(parent ? { parents: [parent] } : {}) }) });
   return (await r.json()).id;
 }
-async function findOrCreateRoot(refresh) {
-  const p = new URLSearchParams({ q: `name='${ROOT_NAME}' and mimeType='${FOLDER}' and 'root' in parents and trashed=false`, fields: "files(id)" });
+async function findOrCreateRoot(refresh, name = ROOT_NAME) {
+  const p = new URLSearchParams({ q: `name='${q(name)}' and mimeType='${FOLDER}' and 'root' in parents and trashed=false`, fields: "files(id)" });
   const j = await (await gfetch(refresh, `${DRIVE}/files?${p}`)).json();
   if (j.files?.[0]) return { id: j.files[0].id, existed: true };
-  return { id: await createFolder(refresh, ROOT_NAME, "root"), existed: false };
+  return { id: await createFolder(refresh, name, "root"), existed: false };
 }
 async function remoteTree(refresh, rootId) {
   const files = {}, folders = { "": rootId };
@@ -200,7 +204,7 @@ export function fullSync(fid) {
     const s = st(fid); s.state = "syncing";
     try {
       const idx = readIdx(fid);
-      if (!idx.root) idx.root = (await findOrCreateRoot(refresh)).id;
+      if (!idx.root) idx.root = (await findOrCreateRoot(refresh, rootName(f))).id;
       const remote = await remoteTree(refresh, idx.root);
       idx.folders = remote.folders;
       const local = new Set(localFiles(f.drive_root));
@@ -234,7 +238,7 @@ export function fullSync(fid) {
 // Push one changed file soon after it is written (debounced, serial per family).
 const timers = new Map(), chains = new Map();
 export function queuePush(absPath) {
-  const f = S.db().families.find((x) => x.google_drive?.refresh_token && x.drive_root && absPath.startsWith(x.drive_root + path.sep));
+  const f = allStores().find((x) => x.google_drive?.refresh_token && x.drive_root && absPath.startsWith(x.drive_root + path.sep));
   if (!f) return;
   const rel = path.relative(f.drive_root, absPath).split(path.sep).join("/");
   const key = f.id + "|" + rel;
@@ -247,7 +251,7 @@ export function queuePush(absPath) {
       const s = st(f.id);
       try {
         const idx = readIdx(f.id); const refresh = refreshOf(fam(f.id));
-        if (!idx.root) idx.root = (await findOrCreateRoot(refresh)).id;
+        if (!idx.root) idx.root = (await findOrCreateRoot(refresh, rootName(fam(f.id)))).id;
         idx.folders ||= { "": idx.root };
         await uploadFile(refresh, idx, idx.folders, f.drive_root, rel);
         writeIdx(f.id, idx);
@@ -276,7 +280,7 @@ export function forgetDrive(fid) { try { fs.rmSync(idxFile(fid)); } catch {} sta
 export function driveFolderUrl(fid) { const i = readIdx(fid); return i.root ? `https://drive.google.com/drive/folders/${i.root}` : null; }
 
 // Periodic pull so changes made on another device show up.
-setInterval(() => { for (const f of S.db().families) if (f.google_drive?.refresh_token) fullSync(f.id); }, 3 * 60e3).unref();
+setInterval(() => { for (const f of allStores()) if (f.google_drive?.refresh_token) fullSync(f.id); }, 3 * 60e3).unref();
 
 // ------------------------------------------------------------------ Gmail drafts
 const b64url = (b) => Buffer.from(b).toString("base64url");
