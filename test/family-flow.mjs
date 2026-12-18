@@ -121,4 +121,23 @@ const nm = (await ritesh.get("/api/access")).body.users.find((u) => u.email === 
 await ritesh.put(`/api/access/${nm.membership_id}`, { remove: true });
 assert.equal((await ritesh.get(`/api/members/${aarav}/file?path=${encodeURIComponent(first)}`)).status, 404); ok("removing a person stops serving their personal Drive");
 assert.equal((await neha.get("/api/me")).body.family, null); ok("a removed person loses access to the family");
+
+// 10. Two families on one server never share a member's files, even with the same member name
+const other = new Client();
+await other.post("/api/register", { name: "Other Parent", email: email("other"), password: "secret1" });
+await other.post("/api/family", { mode: "solo" }); await other.post("/api/drive/connect");
+r = await other.post("/api/members", { display_name: "Aarav", relation: "Child" });
+assert.equal(r.status, 200);
+const otherAarav = (await other.get(`/api/members/${r.body.id}`)).body.record;
+assert.equal(otherAarav.idDocuments.length, 0, "the other family's Aarav starts empty, not with the first family's records");
+const fams = JSON.parse(fs.readFileSync(dbFile, "utf8")).families;
+const rootOf = (c) => fams.find((f) => f.admin_user_id === c)?.drive_root;
+const ids = JSON.parse(fs.readFileSync(dbFile, "utf8")).users;
+const rRoot = rootOf(ids.find((u) => u.email === email("ritesh")).id), oRoot = rootOf(ids.find((u) => u.email === email("other")).id);
+assert.ok(rRoot && oRoot && rRoot !== oRoot); ok("each family gets its own folder; a same-named member starts with an empty record");
+// A family still on an older shared folder can't adopt another family's member folder
+const db2 = JSON.parse(fs.readFileSync(dbFile, "utf8"));
+db2.families.find((f) => f.drive_root === oRoot).drive_root = rRoot;
+fs.writeFileSync(dbFile, JSON.stringify(db2));
+assert.equal((await other.post("/api/members", { display_name: "Ritesh", relation: "Brother" })).status, 409); ok("on a shared folder, another family's member name is refused");
 console.log(`\nAll ${n} checks passed.`);

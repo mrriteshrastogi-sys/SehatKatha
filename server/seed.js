@@ -23,8 +23,8 @@ export function seedDemo() {
   if (d.users.length) return;
   const mk = (name, email) => { const { salt, hash } = S.hashPassword("demo1234"); return { id: S.id("u_"), email, name, salt, pass_hash: hash, created_at: S.now() }; };
   const admin = mk("Subham Singh", "subham@demo.local"), priya = mk("Priya", "priya@demo.local");
-  const { root } = S.connectDrive({});
-  const fam = { id: S.id("f_"), name: "Subham's family", admin_user_id: admin.id, drive_root: root, drive_connected: true, created_at: S.now() };
+  const fam = { id: S.id("f_"), name: "Subham's family", admin_user_id: admin.id, drive_root: null, drive_connected: true, created_at: S.now() };
+  fam.drive_root = S.connectDrive(fam).root;
   const msA = { id: S.id("ms_"), family_id: fam.id, user_id: admin.id, email: admin.email, role: "family_admin", status: "active", linked_member_profile_id: null };
   const msP = { id: S.id("ms_"), family_id: fam.id, user_id: priya.id, email: priya.email, role: "family_member", status: "active", linked_member_profile_id: null };
   const prof = (name, relation) => ({ id: S.id("m_"), family_id: fam.id, display_name: name, relation, folder: name, is_archived: false });

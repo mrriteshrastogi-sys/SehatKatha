@@ -1188,7 +1188,12 @@ app.get("/api/google/callback", async (req, res) => {
     S.mutateDb((d) => { const f = d.families.find((x) => x.id === c.family.id); f.google_drive = { refresh_token: tokens.refresh_token, email: claims.email || "", connected_at: S.now() }; });
     const r = S.connectDrive(c.family, "google");
     // Carry over records kept in a local folder until now, so they are uploaded to Drive.
-    if (old && old !== r.root && fs.existsSync(old)) fs.cpSync(old, r.root, { recursive: true, force: false, preserveTimestamps: true });
+    if (old && old !== r.root && fs.existsSync(old)) {
+      // An old shared folder also holds other families' members: carry over only this family's folders.
+      const shared = S.db().families.some((f) => f.id !== c.family.id && f.drive_root === old);
+      const subs = shared ? S.db().profiles.filter((p) => p.family_id === c.family.id).map((p) => p.folder) : [""];
+      for (const sub of subs) if (fs.existsSync(path.join(old, sub))) fs.cpSync(path.join(old, sub), path.join(r.root, sub), { recursive: true, force: false, preserveTimestamps: true });
+    }
     S.mutateDb((d) => { const f = d.families.find((x) => x.id === c.family.id); Object.assign(f, { drive_root: r.root, drive_connected: true, drive_mode: "google" }); });
     await G.fullSync(c.family.id); // pull existing Drive data first, so nothing on Drive is overwritten
     const famNow = S.db().families.find((x) => x.id === c.family.id);

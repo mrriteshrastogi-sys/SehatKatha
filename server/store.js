@@ -62,7 +62,11 @@ export function rootDir(family) { return family.drive_root; }
 // mode "local": a folder on this computer (optionally a Google Drive for desktop folder).
 // mode "google": Google Drive via the API; this local folder is only a working copy that syncs.
 export function connectDrive(family, mode = "local") {
-  const root = mode === "google" ? path.join(DATA_DIR, "drive-cache", family.id, "SehatKatha") : path.join(DRIVE_DIR, "SehatKatha");
+  // Each family gets its own local folder. One shared SehatKatha folder held member folders by name only,
+  // so two families with an "Aarav" read and wrote the same record. A family reconnecting keeps its folder.
+  const own = family.drive_mode !== "google" && family.drive_root;
+  const root = mode === "google" ? path.join(DATA_DIR, "drive-cache", family.id, "SehatKatha")
+    : own || path.join(DRIVE_DIR, "SehatKatha", `${safeFolderName(family.name || "Family")} (${family.id})`);
   const existed = fs.existsSync(root); // reuse if present (FR-ONB-05)
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(path.join(root, "Family Insurance"), { recursive: true });
@@ -100,7 +104,12 @@ export function safeFolderName(name) {
 }
 export function memberDir(family, profile) { return path.join(family.drive_root, profile.folder); }
 
+// Families created before per-family folders still share one; never let a profile adopt another family's member folder.
+export function folderTakenElsewhere(family, folder, d = db()) {
+  return d.profiles.some((p) => p.family_id !== family.id && p.folder === folder && d.families.find((f) => f.id === p.family_id)?.drive_root === family.drive_root);
+}
 export function createMemberFolder(family, profile, profileTab) {
+  if (folderTakenElsewhere(family, profile.folder)) throw Object.assign(new Error("This name is already used in the shared storage folder. Add a surname or nickname to tell them apart."), { status: 409 });
   const dir = memberDir(family, profile);
   for (const s of SUBFOLDERS) fs.mkdirSync(path.join(dir, s), { recursive: true });
   const recFile = path.join(dir, "health_record.json");

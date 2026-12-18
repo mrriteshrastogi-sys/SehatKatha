@@ -145,7 +145,7 @@ The app still works. Pick **Use a folder on this computer** at setup. To keep th
 SEHATKATHA_DRIVE_DIR="/path/to/Google Drive/My Drive" npm start
 ```
 
-Each member gets `SehatKatha/<Name>/` with `health_record.json` plus `Reports`, `Prescriptions`, `Other`, `Insurance & IDs` and `Summaries` folders. There is also a `Family Insurance` folder and a `_family.json` index.
+Each family gets its own folder, `SehatKatha/<Family name> (<id>)/`, so families sharing one server never share files. In it, each member gets `<Name>/` with `health_record.json` plus `Reports`, `Prescriptions`, `Other`, `Insurance & IDs` and `Summaries` folders. There is also a `Family Insurance` folder and a `_family.json` index. (Families created before this used `SehatKatha/` directly and keep it; the app refuses a member name another family already uses there.)
 
 ## Admin console (for the person running SehatKatha)
 
