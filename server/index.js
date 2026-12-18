@@ -1041,7 +1041,7 @@ app.post("/api/members/:id/gmail-draft", async (req, res) => {
 mountAdmin(app, { sessions, saveSessions, cookie, err, port: PORT, host: HOST });
 
 // ------------------------------------------------------------------ static + errors
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname; // URL pathname breaks on Windows (/C:/...)
 app.get(["/admin", "/admin/"], (req, res) => res.sendFile(path.join(here, "..", "public", "admin.html")));
 app.use(express.static(path.join(here, "..", "public"), { index: "index.html" }));
 app.use((e, req, res, next) => {
