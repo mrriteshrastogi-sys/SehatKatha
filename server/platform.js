@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as S from "./store.js";
 
-export const EMAIL_PLACEHOLDERS = ["{user_name}", "{admin_name}", "{family_name}", "{app_url}"];
+export const EMAIL_PLACEHOLDERS = ["{user_name}", "{admin_name}", "{family_name}", "{app_url}", "{invite_link}"];
 export const DEFAULTS = {
   signup_mode: "open", // "open" | "approval"
   login_password: true,
@@ -14,7 +14,7 @@ export const DEFAULTS = {
   mcp_enabled: false,
   support_email: "",
   email_templates: {
-    invite: { subject: "{admin_name} invited you to {family_name} on SehatKatha", body: "Hi,\n\n{admin_name} invited you to join {family_name} on SehatKatha, a private family health diary.\n\nSign up with this email address at {app_url} to join.\n\nThe SehatKatha team" },
+    invite: { subject: "{admin_name} invited you to {family_name} on SehatKatha", body: "Hi,\n\n{admin_name} invited you to join {family_name} on SehatKatha, a private family health diary.\n\nOpen this link to join (sign up with this email address): {invite_link}\n\nThe SehatKatha team" },
     access_approved: { subject: "Your SehatKatha account is ready", body: "Hi {user_name},\n\nYour SehatKatha account is approved. Log in at {app_url}.\n\nThe SehatKatha team" },
     visit_reminder: { subject: "A reminder from SehatKatha", body: "Hi {user_name},\n\nYou have a doctor's visit tomorrow. Open SehatKatha to see the points you planned to discuss: {app_url}\n\nThe SehatKatha team" },
   },

@@ -12,6 +12,7 @@ import * as G from "./google.js";
 import * as AI from "./ai.js";
 import * as L from "./logic.js";
 import { settings, DEFAULTS, EMAIL_PLACEHOLDERS, envAdmins, isPlatformAdmin, plog, events } from "./platform.js";
+import * as Mailer from "./mailer.js";
 
 const SAFETY = "Not medical advice. SehatKatha only structures or summarises your own records; it never diagnoses or recommends treatment.";
 const DAY = 864e5;
@@ -419,7 +420,7 @@ export function mountAdmin(app, { sessions, saveSessions, cookie, err, port, hos
       google: { configured: G.configured(), redirect_uri: (process.env.APP_URL || appUrl(req)) + "/api/google/callback", scopes: G.SCOPES },
       families: d.families.map((f) => { const s = f.google_drive ? G.status.get(f.id) : null; return { id: f.id, name: f.name, storage: !f.drive_connected ? "Not connected" : f.drive_mode === "google" ? "Google Drive" : "Local folder", sync_state: s?.state || null, last_synced: s?.last_synced || null, pending: s?.pending || 0, has_error: !!s?.last_error }; }),
       gmail_users: d.users.filter((u) => u.gmail).length,
-      email: { sending: false, from: process.env.SEHATKATHA_EMAIL_FROM || null, templates: st.email_templates, placeholders: EMAIL_PLACEHOLDERS },
+      email: { sending: Mailer.configured(), from: process.env.SEHATKATHA_EMAIL_FROM || null, templates: st.email_templates, placeholders: EMAIL_PLACEHOLDERS },
     });
   });
   app.put("/api/admin/email-templates/:key", (req, res) => {

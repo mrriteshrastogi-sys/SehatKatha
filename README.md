@@ -36,6 +36,26 @@ Open http://localhost:3000. On first run, a **fictional** demo family is created
 
 If port 3000 is busy, start with another port, e.g. `PORT=3001 npm start` (Windows PowerShell: `$env:PORT=3001; npm start`).
 
+## Accounts, family and invites
+
+- **Anyone can register** with their email (or Google). A family is **optional**: choose *Just for me* and SehatKatha works as your personal health diary, or *Me and my family*. You can add family members at any time, from **Family**.
+- **Add a family member:** give their name and your relationship (spouse, son, daughter, father, mother, sister…). Their **email is optional**.
+  - **No email** (a young child, or a parent who won't use the app): you log everything for them.
+  - **Email already registered:** that person is linked to your family and sees the same records. If they already run a family space of their own, they get an invitation to accept first (their own space stays available; switch under *Settings → Your families*).
+  - **Email not registered yet:** it's flagged *Not registered yet* with **Email invite** and **Copy invite link** buttons (paste the link into WhatsApp or anything else). When they sign up or log in with that email they join automatically.
+  - You can add or change a member's email later under **Edit**.
+- Linked people see **all** family profiles by default. The Family Admin can narrow this per person under *Family & Access*.
+- **Email invites** need SMTP. Set `SMTP_URL` (or `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`) and `SEHATKATHA_EMAIL_FROM` in `.env`. Without it, the invite link is copied for you to send yourself. The wording is editable in *Admin → Integrations & email*.
+
+### Where documents are saved
+
+The Family Admin's Drive (or folder) is the family's storage and the recommended place for everything. A family member who has an account can choose, under *Settings → Where your documents are saved*, to keep the files they upload (prescriptions, reports, insurance, IDs) in **their own Google Drive** instead (the app asks only for files it creates, in a folder called `SehatKatha Documents`).
+
+- Only **new** uploads follow the choice. Files already saved stay where they are, and the app shows **both**, each opened from its own Drive. Documents saved in a member's own Drive are labelled.
+- The health record itself (logs, episodes, visits…) always stays in the family folder.
+- If a member leaves the family, their personal Drive is no longer served by the app.
+- Disconnecting your own Drive keeps a local copy of what was saved there, so those documents stay viewable.
+
 ## Web app and mobile app
 
 It's one app that adapts to the screen (design: Figma file "SehatKatha — Web & Mobile UX").

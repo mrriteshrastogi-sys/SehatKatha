@@ -34,8 +34,12 @@ function readJson(file, fallback) {
 }
 
 // ---------- App database (no health content) ----------
-const EMPTY_DB = { users: [], families: [], memberships: [], profiles: [], access: [], activity: [], shares: [] };
-export function db() { return readJson(APP_DB, structuredClone(EMPTY_DB)); }
+const EMPTY_DB = { users: [], families: [], memberships: [], profiles: [], access: [], activity: [], shares: [], invites: [], drive_stores: [] };
+export function db() {
+  const d = readJson(APP_DB, structuredClone(EMPTY_DB));
+  d.invites ||= []; d.drive_stores ||= []; // older databases predate these tables
+  return d;
+}
 export function saveDb(d) { writeJson(APP_DB, d); }
 export function mutateDb(fn) { const d = db(); const r = fn(d); saveDb(d); return r; }
 
@@ -63,6 +67,33 @@ export function connectDrive(family, mode = "local") {
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(path.join(root, "Family Insurance"), { recursive: true });
   return { root, existed };
+}
+// ---------- Personal document storage ----------
+// A family member may keep the documents they upload in their OWN Google Drive instead of the Family Admin's.
+// Such a "drive store" looks like a tiny family (id, drive_root, google_drive) so the Drive sync code treats both alike.
+// Paths of files kept there are stored as "@<storeId>/<folder>/<Subfolder>/<file>"; plain paths live in the family drive.
+export const storeById = (d, sid) => d.drive_stores?.find((s) => s.id === sid) || null;
+export const storeOfUser = (d, uid) => d.drive_stores?.find((s) => s.user_id === uid) || null;
+export function storeFolderFor(storeId, profile) {
+  // The member's folder name inside a personal store is fixed when first used, so renaming a profile never orphans files.
+  const cur = db().profiles.find((p) => p.id === profile.id);
+  if (cur?.store_folders?.[storeId]) return cur.store_folders[storeId];
+  const folder = safeFolderName(profile.display_name);
+  mutateDb((d) => { const p = d.profiles.find((x) => x.id === profile.id); if (p) (p.store_folders ||= {})[storeId] = folder; });
+  return folder;
+}
+// Turns a stored file path into an absolute path, or null when it isn't one this family may read.
+export function resolveFile(d, family, profile, rel) {
+  rel = String(rel || "");
+  if (!rel.startsWith("@")) return filePath(family, profile, rel);
+  const [sid, folder, ...rest] = rel.slice(1).split("/");
+  const store = storeById(d, sid);
+  const owner = store && d.memberships.find((m) => m.user_id === store.user_id && m.family_id === family.id && m.status === "active");
+  if (!owner || !store.drive_root || !folder || folder !== profile.store_folders?.[sid] || !rest.length) throw Object.assign(new Error("File not found in storage."), { status: 404 });
+  const dir = path.resolve(store.drive_root, folder);
+  const full = path.resolve(dir, rest.join("/"));
+  if (!full.startsWith(dir + path.sep)) throw Object.assign(new Error("Bad path"), { status: 400 });
+  return full;
 }
 export function safeFolderName(name) {
   return String(name).replace(/[\\/:*?"<>|]/g, "-").trim().slice(0, 60) || "Member";
